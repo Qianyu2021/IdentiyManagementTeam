@@ -2,7 +2,9 @@
 // open with ?mock=1 to run without a backend, ?api=http://host:port to point elsewhere.
 
 const params = new URLSearchParams(location.search);
-const API = (params.get("api") || window.HARBOR_API || "http://localhost:8000").replace(/\/$/, "");
+// served by the demo server at /bank, talk to that same server. opened any other way, assume :8000
+const SAME_ORIGIN = location.protocol.startsWith("http") && location.pathname.startsWith("/bank");
+const API = (params.get("api") || window.HARBOR_API || (SAME_ORIGIN ? location.origin : "http://localhost:8000")).replace(/\/$/, "");
 const MOCK = params.get("mock") === "1";
 const PATHS = {
   login: "/api/login",

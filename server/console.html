@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Harbor Bank security console</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&display=swap" rel="stylesheet">
+  <style>
+    /* the bank's own palette, turned inward: ink background, signal colours for severity */
+    :root {
+      --ink: #0E2A33; --ink-2: #133540; --ink-3: #1B4250; --line: #2A5260;
+      --text: #DDE8E5; --muted: #8FA9A6;
+      --starboard: #3FB68B; --port: #E5534B; --beacon: #E0A63A;
+      --focus: #6CB4FF;
+      --font: "Archivo", "Helvetica Neue", Arial, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; }
+    body { font-family: var(--font); background: var(--ink); color: var(--text); font-size: 15px; line-height: 1.45; }
+    :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+    button { font: inherit; cursor: pointer; }
+
+    .top { display: flex; align-items: center; gap: 24px; padding: 16px 28px; border-bottom: 1px solid var(--line); }
+    .brand { font-stretch: 125%; font-weight: 700; font-size: 19px; color: #fff; }
+    .brand small { font-stretch: 100%; font-weight: 400; font-size: 15px; color: var(--muted); margin-left: 10px; }
+    .spacer { flex: 1; }
+    .warm { font-size: 13px; color: var(--muted); }
+    .warm.ready { color: var(--starboard); }
+
+    .switch { display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 14px; border: 1px solid var(--line); border-radius: 999px; }
+    .switch span { font-size: 14px; color: var(--muted); }
+    .switch button { border: 0; border-radius: 999px; padding: 6px 16px; font-weight: 700; color: var(--ink); background: var(--starboard); }
+    .switch button[aria-pressed="false"] { background: var(--port); color: #fff; }
+    .reset { background: transparent; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 7px 14px; }
+    .reset:hover { border-color: var(--muted); }
+
+    .grid { display: grid; grid-template-columns: 1fr 380px; height: calc(100vh - 63px); }
+    .log-wrap { overflow-y: auto; padding: 8px 0 40px; }
+    h2 { font-size: 15px; font-weight: 600; color: var(--muted); margin: 18px 28px 10px; }
+
+    .row { display: grid; grid-template-columns: 74px 104px 1fr; gap: 14px; padding: 7px 28px 7px 24px;
+           border-left: 4px solid transparent; align-items: baseline; }
+    .row .t { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 13px; }
+    .row .a { font-weight: 600; font-size: 13px; color: var(--muted); }
+    .row.alert { border-left-color: var(--port); background: rgba(229, 83, 75, .08); }
+    .row.warn  { border-left-color: var(--beacon); background: rgba(224, 166, 58, .07); }
+    .row.ok    { border-left-color: var(--starboard); background: rgba(63, 182, 139, .08); }
+    .row.error { border-left-color: var(--port); }
+    .row.alert .m, .row.error .m { color: #FFD9D6; }
+    .row.ok .m { color: #CDF2E3; }
+    .row.new { animation: arrive .6s ease-out; }
+    @keyframes arrive { from { background: rgba(255,255,255,.10); } }
+    .empty { margin: 0 28px; color: var(--muted); }
+
+    aside { border-left: 1px solid var(--line); background: var(--ink-2); overflow-y: auto; padding-bottom: 32px; }
+    .card { margin: 0 20px 14px; padding: 16px; border-radius: 8px; background: var(--ink-3); border: 1px solid var(--beacon); }
+    .card h3 { margin: 0 0 4px; font-size: 18px; color: #fff; font-stretch: 110%; }
+    .card p { margin: 0 0 12px; color: var(--text); }
+    .card dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0 0 14px; font-size: 14px; }
+    .card dt { color: var(--muted); }
+    .card dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+    .card .btns { display: flex; gap: 8px; }
+    .card button { flex: 1; padding: 10px; border-radius: 6px; font-weight: 700; border: 0; }
+    .approve { background: var(--starboard); color: var(--ink); }
+    .lock { background: transparent; color: #FFD9D6; border: 1px solid var(--port) !important; }
+    .card button:disabled { opacity: .5; cursor: progress; }
+    .none { margin: 0 20px; color: var(--muted); }
+    .hint { margin: 22px 20px 0; font-size: 13px; color: var(--muted); }
+    .hint a { color: var(--text); }
+
+    @media (max-width: 900px) { .grid { grid-template-columns: 1fr; height: auto; } aside { border-left: 0; border-top: 1px solid var(--line); } }
+    @media (prefers-reduced-motion: reduce) { .row.new { animation: none; } }
+  </style>
+</head>
+<body>
+  <header class="top">
+    <div class="brand">Harbor Bank <small>Security console</small></div>
+    <div class="spacer"></div>
+    <span id="warm" class="warm">Warming up memory</span>
+    <div class="switch"><span>Shared memory</span><button id="mem" type="button" aria-pressed="true">On</button></div>
+    <button id="reset" class="reset" type="button">Reset demo</button>
+  </header>
+
+  <div class="grid">
+    <main class="log-wrap" id="logwrap">
+      <h2>What the agents are doing</h2>
+      <div id="log"><p class="empty">Waiting for the first sign-in.</p></div>
+    </main>
+    <aside>
+      <h2>Waiting for a fraud analyst</h2>
+      <div id="reviews"><p class="none">No sign-ins need a decision.</p></div>
+      <p class="hint">Bank site: <a href="/bank/" target="_blank" rel="noopener">/bank</a></p>
+    </aside>
+  </div>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  let since = 0;
+  const busy = new Set();
+
+  function esc(s) { return String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+
+  async function pollEvents() {
+    try {
+      const rows = await (await fetch(`/api/events?since=${since}`)).json();
+      if (rows.length && since === 0) $("log").innerHTML = "";
+      if (rows.length && rows[0].n < since) { $("log").innerHTML = ""; }
+      const wrap = $("logwrap");
+      const atBottom = wrap.scrollTop + wrap.clientHeight >= wrap.scrollHeight - 40;
+      for (const e of rows) {
+        const div = document.createElement("div");
+        div.className = `row ${e.level} new`;
+        div.innerHTML = `<span class="t">${esc(e.time)}</span><span class="a">${esc(e.agent)}</span><span class="m">${esc(e.message)}</span>`;
+        $("log").append(div);
+        since = Math.max(since, e.n);
+      }
+      if (rows.length && atBottom) wrap.scrollTop = wrap.scrollHeight;
+    } catch (err) { /* server restarting, keep trying */ }
+    setTimeout(pollEvents, 700);
+  }
+
+  async function pollReviews() {
+    try {
+      const list = await (await fetch("/api/reviews")).json();
+      const box = $("reviews");
+      if (!list.length) { box.innerHTML = `<p class="none">No sign-ins need a decision.</p>`; }
+      else {
+        box.innerHTML = list.map((a) => `
+          <div class="card">
+            <h3>${esc(a.customer_id)}</h3>
+            <p>Signing in from ${esc(a.location)} on ${esc(a.device)}.</p>
+            <dl>
+              <dt>Why</dt><dd>${esc(a.reason)}</dd>
+              <dt>Alert</dt><dd>${esc(a.alert_id || "none")}</dd>
+              <dt>Lesson</dt><dd>${esc(a.lesson || "none")}</dd>
+            </dl>
+            <div class="btns">
+              <button class="approve" data-id="${esc(a.attempt_id)}" data-d="allow" ${busy.has(a.attempt_id) ? "disabled" : ""}>It's really them</button>
+              <button class="lock" data-id="${esc(a.attempt_id)}" data-d="lock" ${busy.has(a.attempt_id) ? "disabled" : ""}>Lock account</button>
+            </div>
+          </div>`).join("");
+      }
+    } catch (err) {}
+    setTimeout(pollReviews, 1000);
+  }
+
+  $("reviews").addEventListener("click", async (ev) => {
+    const b = ev.target.closest("button[data-id]");
+    if (!b) return;
+    busy.add(b.dataset.id);
+    b.closest(".card").querySelectorAll("button").forEach((x) => (x.disabled = true));
+    try {
+      await fetch(`/api/reviews/${encodeURIComponent(b.dataset.id)}`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ decision: b.dataset.d }),
+      });
+    } finally { busy.delete(b.dataset.id); }
+  });
+
+  async function pollState() {
+    try {
+      const s = await (await fetch("/api/state")).json();
+      const m = $("mem");
+      m.setAttribute("aria-pressed", String(s.memory_enabled));
+      m.textContent = s.memory_enabled ? "On" : "Off";
+      $("warm").textContent = s.warm ? "Memory ready" : "Warming up memory";
+      $("warm").classList.toggle("ready", s.warm);
+    } catch (err) {}
+    setTimeout(pollState, 1500);
+  }
+
+  $("mem").addEventListener("click", async () => {
+    const on = $("mem").getAttribute("aria-pressed") === "true";
+    await fetch("/api/memory", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled: !on }) });
+  });
+
+  $("reset").addEventListener("click", async () => {
+    if (!confirm("Clear the alerts log and this session? Customers and the playbook stay.")) return;
+    await fetch("/api/reset", { method: "POST" });
+    since = 0;
+    $("log").innerHTML = `<p class="empty">Waiting for the first sign-in.</p>`;
+  });
+
+  pollEvents(); pollReviews(); pollState();
+</script>
+</body>
+</html>

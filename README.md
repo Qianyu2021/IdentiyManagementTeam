@@ -10,6 +10,7 @@ Built for Agentic AI Hackathon 2.0, Track 3: Multi-Agent Teams With Shared Memor
 ## Layout
 
 ```
+server/     demo server: owns memory, serves the bank site and the security console
 frontend/   Harbor Bank sign-in site, what Daniel and Anna see
 memory/     shared memory layer: Cognee wrapper, playbook and alerts helpers, scripts
 agents/     Identity Agent, Risk Agent and the orchestrator (design in agents/DESIGN.md)
@@ -19,22 +20,30 @@ data/       sample data per bank: customers, breach lessons, response playbook, 
 AGENTS.md   rules for coding agents working in this repo
 ```
 
-## Quickstart
+## Run the demo
 
 ```sh
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-python -m memory.test_memory        # 70 checks, no cognee needed
-python -m memory.load harbor        # load memory, about 2 minutes on first run
-python -m memory.smoke              # every helper against real cognee, prints result=PASS
-python -m memory.reset_alerts harbor
+python -m memory.load harbor        # once per machine, about 2 minutes
+python -m server                    # then open the two pages below
 ```
 
-Bank site, against the real backend or a built-in mock:
+| Page | What it is |
+|---|---|
+| http://localhost:8000/bank/ | Harbor Bank sign-in, what the customer sees. Demo button bottom right |
+| http://localhost:8000/console | security console: live agent log, analyst review, memory switch, reset |
 
-```sh
-python3 -m http.server 5500 -d frontend    # open http://localhost:5500/?mock=1
-```
+Put them side by side. Click Reset demo on the console before each run.
+
+The server is the only process that opens memory while it runs. Stop it before running any
+`python -m memory.*` script, or use the console's Reset demo button instead of
+`memory.reset_alerts`.
+
+No OpenAI key is needed. With `OPENAI_API_KEY` in `.env` the login agent asks the model and
+the known facts still override it; without one it applies the same rules directly.
+
+To try the server without cognee: `IG_FAKE_MEMORY=1 python -m server`. Never for the demo.
 
 Full memory setup, the API, and the two demo use cases are in [memory/README.md](memory/README.md).
 The bank site and the two endpoints it needs from the backend are in [frontend/README.md](frontend/README.md).

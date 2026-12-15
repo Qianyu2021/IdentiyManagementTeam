@@ -118,7 +118,40 @@ async def recall_for_login(mem, login):
     return facts, items, alerts, profile
 
 
+def rule_decision(system, payload):
+    """the rules from the prompt, applied directly. used when there is no OPENAI_API_KEY, so
+    the demo never depends on a key. without memory it only has the password to go on."""
+    e = payload["event"]
+    if "facts" not in payload:
+        return {"decision": "allow", "reason": "password accepted, nothing else is known about this customer",
+                "rule_ids": [], "lesson_ids": [], "memory_used": []}
+    f = payload["facts"]
+
+    def out(decision, reason, rules=(), lessons=()):
+        return {"decision": decision, "reason": reason, "rule_ids": list(rules),
+                "lesson_ids": list(lessons), "memory_used": [1]}
+
+    if f["account_status"] == "locked":
+        return out("block", "the account is locked", ["r1"], ["L2"])
+    if f["mfa_flood"]:
+        return out("block", f"{f['denied_mfa_last_10_min']} denied sign-in prompts in the last 10 minutes", [], ["L2"])
+    if f["attack_alerts"]:
+        return out("block", "an attack alert is open on this account", [], ["L2"])
+    if f["pending_review"]:
+        return out("push_back", "a fraud specialist is reviewing a recent sign-in", ["r7"], ["L3"])
+    new_place = e["location"] not in f["usual_locations"] and not f["analyst_cleared_this_city"]
+    if new_place:
+        return out("push_back", f"first sign-in from {e['location']}", ["r7"], ["L3"])
+    if e["device"] not in f["usual_devices"]:
+        return out("push_back", f"unrecognized device {e['device']}", ["r8"], ["L3"])
+    if f["analyst_cleared_this_city"] and e["location"] not in f["usual_locations"]:
+        return out("allow", f"a fraud analyst confirmed sign-ins from {e['location']}")
+    return out("allow", "known device and location")
+
+
 def ask_llm(system, payload):
+    if not os.getenv("OPENAI_API_KEY"):
+        return rule_decision(system, payload)
     # reads OPENAI_API_KEY. not LLM_API_KEY, that would switch cognee off its local models.
     response = OpenAI(timeout=60).chat.completions.create(
         model=os.getenv("LOGIN_AGENT_MODEL") or "gpt-6-luna",
@@ -134,17 +167,36 @@ def ask_llm(system, payload):
     return json.loads(response.choices[0].message.content)
 
 
-def _decide(event, mem):
+def _noop(*args, **kwargs):
+    pass
+
+
+def _decide(event, mem, log=_noop):
     login = {k: event[k] for k in ("customer_id", "device", "location")}
     login["ts"] = event.get("ts") or DEMO_NOW
+    cid = login["customer_id"]
+    decider = f"model {os.getenv('LOGIN_AGENT_MODEL') or 'gpt-6-luna'}" if os.getenv("OPENAI_API_KEY") else "rule check"
     if not mem.enabled:
+        log("login agent", "warn", "memory is OFF: no profile, no alerts, no playbook. deciding from the password alone")
         result = ask_llm(WITHOUT_MEMORY, {"event": login})
         return {**result, "rule_ids": [], "lesson_ids": [], "memory_used": [], "alert_id": None}
 
     facts, items, alerts, profile = run(recall_for_login(mem, login))
-    denied = count_denied_mfa(login["customer_id"], login["ts"], mem.tenant)
+    log("memory", "info", f"recalled {cid} from {profile['source']}: usually {', '.join(profile['usual_locations'])} "
+        f"on {', '.join(profile['usual_devices'])}, mfa {profile['mfa_method']}")
+    if alerts:
+        for a in alerts:
+            log("memory", "warn", f"open alert {a['id']} on {cid}: {a['kind']}, {a['detail']} (lesson {a['lesson']})")
+    else:
+        log("memory", "info", f"no open alerts on {cid}")
+    if facts["analyst_cleared_this_city"]:
+        log("memory", "info", f"analyst correction found: {cid} is cleared for {login['location']}")
+    denied = count_denied_mfa(cid, login["ts"], mem.tenant)
     facts["denied_mfa_last_10_min"] = denied
     facts["mfa_flood"] = denied >= FLOOD_DENIALS
+    log("sentinel", "alert" if facts["mfa_flood"] else "info",
+        f"telemetry: {denied} denied MFA prompts for {cid} in the 10 minutes before {login['ts'][11:16]}"
+        + (", that is an MFA flood (lesson L2)" if facts["mfa_flood"] else ""))
     result = ask_llm(WITH_MEMORY, {
         "event": login,
         "facts": facts,
@@ -152,6 +204,7 @@ def _decide(event, mem):
     })
     result["memory_used"] = [items[i - 1] for i in result["memory_used"] if 1 <= i <= len(items)]
     result["alert_id"] = None
+    log("login agent", "info", f"{decider} says {result['decision']}: {result['reason']}")
 
     attacks = [a for a in alerts if a["kind"] != TRAVEL_KIND]
     reviews = [a for a in alerts if a["kind"] == TRAVEL_KIND]
@@ -169,6 +222,8 @@ def _decide(event, mem):
     if must_block:
         # the reason is shown to the customer and on the console, so keep it factual
         reason, rules, lessons = must_block
+        if result["decision"] != "block":
+            log("login agent", "warn", f"known facts override the {decider}: block, {reason}")
         result.update(decision="block", reason=reason,
                       rule_ids=rules or result["rule_ids"], lesson_ids=lessons)
 
@@ -182,20 +237,44 @@ def _decide(event, mem):
                           rule_ids=["r7"], lesson_ids=["L3"])
 
     # sentinel's half: write the alert the bank page and the console both show
-    cid = login["customer_id"]
     if result["decision"] == "block" and facts["mfa_flood"] and not attacks:
         result["alert_id"] = run(mem.add_alert(
             cid, "mfa_flood", f"{denied} denied sign-in prompts in the last 10 minutes", "L2"))
+        log("sentinel", "alert", f"wrote alert {result['alert_id']} (mfa_flood, lesson L2) to {mem.tenant}__alerts")
+    elif result["alert_id"] and result["decision"] == "block":
+        log("login agent", "info", f"citing alert {result['alert_id']} already in memory, no new alert")
     new_place = login["location"] not in profile["usual_locations"]
     if (result["decision"] == "push_back" and new_place and not reviews
             and not facts["analyst_cleared_this_city"]):
         usual = "; ".join(profile["usual_locations"]) or "no usual location"
         result["alert_id"] = run(mem.add_alert(
             cid, TRAVEL_KIND, f"sign-in from {login['location']}, usually {usual}", "L3"))
+        log("sentinel", "alert", f"wrote alert {result['alert_id']} (impossible_travel, lesson L3) to "
+            f"{mem.tenant}__alerts, waiting for a fraud analyst")
     return result
 
 
-def decide_login(event, tenant="harbor", use_memory=True, mem=None):
+def decision_text(event, result, tenant):
+    return (
+        f"LOGIN DECISION {event.get('ts') or DEMO_NOW} {tenant} {event.get('customer_id')}: "
+        f"{result['decision'].upper()} - {result['reason']} "
+        f"(rules: {', '.join(result['rule_ids']) or 'none'}, "
+        f"lessons: {', '.join(result['lesson_ids']) or 'none'}, "
+        f"alert: {result['alert_id'] or 'none'})"
+    )
+
+
+def save_decision(mem, event, result, tenant="harbor"):
+    """store the decision in memory. returns True when it was saved."""
+    try:
+        if mem is not None and mem.enabled:
+            return bool(run(mem.remember(decision_text(event, result, tenant), "alerts", label="login_decision")))
+    except Exception as e:
+        print(f"warning: decision not saved to memory: {type(e).__name__}: {e}", file=sys.stderr)
+    return False
+
+
+def decide_login(event, tenant="harbor", use_memory=True, mem=None, log=None, save=True):
     """decide one login and save the decision to memory.
 
     event needs customer_id, device and location. ts is optional, DEMO_NOW is used without it.
@@ -203,30 +282,20 @@ def decide_login(event, tenant="harbor", use_memory=True, mem=None):
     whether memory has the decision. "alert_id" is the alert this decision wrote or cited,
     the reference the bank page and the console both show, or None.
     use_memory=False is the team's memory-off mode, so nothing is read or written.
-    pass mem to use a FakeMemory in tests.
+    pass mem to use a FakeMemory in tests. log(agent, level, message) gets each step.
+    save=False skips the write, so a server can answer first and call save_decision after.
     """
+    log = log or _noop
     try:
         mem = mem or Memory(tenant, enabled=use_memory)
-        result = _decide(event, mem)
+        result = _decide(event, mem, log)
     except Exception as e:
+        log("login agent", "error", f"could not decide safely: {type(e).__name__}: {e}")
         result = {
             "decision": "push_back",
             "reason": f"could not decide safely: {type(e).__name__}: {e}",
             "rule_ids": [], "lesson_ids": [], "memory_used": [], "alert_id": None,
         }
     result["reason"] = " ".join(result["reason"].split())[:300]
-    result["saved"] = False
-
-    text = (
-        f"LOGIN DECISION {event.get('ts') or DEMO_NOW} {tenant} {event.get('customer_id')}: "
-        f"{result['decision'].upper()} - {result['reason']} "
-        f"(rules: {', '.join(result['rule_ids']) or 'none'}, "
-        f"lessons: {', '.join(result['lesson_ids']) or 'none'}, "
-        f"alert: {result['alert_id'] or 'none'})"
-    )
-    try:
-        if mem is not None and mem.enabled:
-            result["saved"] = bool(run(mem.remember(text, "alerts", label="login_decision")))
-    except Exception as e:
-        print(f"warning: decision not saved to memory: {type(e).__name__}: {e}", file=sys.stderr)
+    result["saved"] = save_decision(mem, event, result, tenant) if save else False
     return result
