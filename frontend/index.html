@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in to Harbor Bank</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+  <!-- sign in, and every sign-in outcome, live on this screen -->
+  <main id="gate" class="gate">
+    <section class="harbor" aria-hidden="true">
+      <div class="wordmark">Harbor Bank</div>
+      <svg class="chart" viewBox="0 0 600 700" preserveAspectRatio="xMidYMid slice">
+        <g fill="none" stroke="currentColor" stroke-width="1">
+          <path d="M-20 520 C 120 470, 220 560, 360 500 S 560 420, 640 470"/>
+          <path d="M-20 560 C 130 510, 230 600, 370 540 S 560 460, 640 510"/>
+          <path d="M-20 600 C 140 550, 240 640, 380 580 S 570 500, 640 550"/>
+          <path d="M-20 640 C 150 590, 250 680, 390 620 S 580 540, 640 590"/>
+          <path d="M-20 440 C 90 400, 200 470, 330 420 S 540 350, 640 390" opacity=".6"/>
+          <path d="M-20 400 C 80 365, 190 430, 320 385 S 530 315, 640 350" opacity=".4"/>
+        </g>
+        <g fill="currentColor" font-family="Archivo, sans-serif" font-size="11" opacity=".55">
+          <text x="70" y="505">4</text><text x="240" y="548">6</text><text x="420" y="512">7</text>
+          <text x="150" y="596">9</text><text x="330" y="631">11</text><text x="510" y="566">12</text>
+        </g>
+        <circle class="buoy" cx="452" cy="392" r="5"/>
+      </svg>
+      <p class="harbor-line">Banking for the Bay since 1921.</p>
+    </section>
+
+    <section class="panel">
+      <!-- the form -->
+      <form id="signin" class="signin" autocomplete="off" novalidate>
+        <h1>Sign in</h1>
+        <label for="username">Username</label>
+        <input id="username" name="username" type="text" spellcheck="false" required>
+        <label for="password">Password</label>
+        <input id="password" name="password" type="password" required>
+        <p id="context" class="context"></p>
+        <button type="submit" class="primary">Sign in</button>
+        <p id="form-error" class="form-error" role="alert"></p>
+      </form>
+
+      <!-- the outcome, swapped in place of the form -->
+      <div id="status" class="status" hidden aria-live="polite">
+        <div id="beacon" class="beacon" data-state="checking"><span></span></div>
+        <h1 id="status-title"></h1>
+        <p id="status-body" class="status-body"></p>
+        <dl id="status-facts" class="facts"></dl>
+        <button id="status-back" type="button" class="secondary" hidden>Back to sign in</button>
+      </div>
+    </section>
+  </main>
+
+  <!-- the account, after a successful sign-in -->
+  <div id="account" class="account" hidden>
+    <header class="topbar">
+      <div class="wordmark small">Harbor Bank</div>
+      <div class="who"><span id="who-name"></span><button id="signout" type="button" class="link">Sign out</button></div>
+    </header>
+    <main class="account-main">
+      <p id="verified" class="verified" hidden></p>
+      <h1 id="greeting"></h1>
+      <section aria-labelledby="accounts-h">
+        <h2 id="accounts-h">Accounts</h2>
+        <table class="accounts"><tbody id="accounts-rows"></tbody></table>
+      </section>
+      <section aria-labelledby="activity-h">
+        <h2 id="activity-h">Recent activity</h2>
+        <table class="activity"><tbody id="activity-rows"></tbody></table>
+      </section>
+      <div class="actions">
+        <button type="button" class="primary" id="pay">Pay a bill</button>
+        <button type="button" class="secondary" id="transfer">Transfer money</button>
+      </div>
+    </main>
+  </div>
+
+  <!-- presenter controls, tucked away from the judges' eyes -->
+  <button id="demo-toggle" class="demo-toggle" type="button" aria-expanded="false" aria-controls="demo">Demo</button>
+  <aside id="demo" class="demo" hidden>
+    <p class="demo-title">Who is signing in</p>
+    <button type="button" data-preset="attacker">Attacker, as Daniel</button>
+    <button type="button" data-preset="anna">Anna, from London</button>
+    <button type="button" data-preset="priya">Priya, at home</button>
+    <p id="demo-api" class="demo-api"></p>
+  </aside>
+
+  <script src="app.js"></script>
+</body>
+</html>
