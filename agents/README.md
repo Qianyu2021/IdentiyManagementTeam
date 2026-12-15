@@ -12,6 +12,10 @@ The agent asks an OpenAI model. Put the key in `.env` (never commit it):
 
 Use this name, not `LLM_API_KEY`. `LLM_API_KEY` would switch Cognee off its local models.
 
+## Checks
+
+    python -m agents.test_login_agent   # 26 scenarios, FakeMemory, openai stubbed, no key needed
+
 ## Demo
 
     python -m agents.login_demo load                  # same as python -m memory.load harbor
@@ -25,14 +29,23 @@ Use this name, not `LLM_API_KEY`. `LLM_API_KEY` would switch Cognee off its loca
 ```python
 from agents.login_agent import decide_login
 
-result = decide_login(
-    {"customer_id": "lena.fischer", "device": "Pixel-2004",
-     "location": "Chicago, US", "ts": "2026-12-15T09:00:00"},
-    tenant="harbor",
-)
+result = decide_login({"customer_id": "anna.kowalski", "device": "Pixel-2001",
+                       "location": "London, GB"})
 # {"decision": "allow" | "push_back" | "block", "reason": "...", "rule_ids": [...],
-#  "lesson_ids": [...], "memory_used": [...], "saved": True}
+#  "lesson_ids": [...], "memory_used": [...], "alert_id": "A-91B0" or None, "saved": True}
 ```
+
+- `tenant` defaults to `"harbor"`, the demo bank.
+- `ts` is optional. Without it the login is judged at `DEMO_NOW` (`2026-12-15T11:20:00`, right
+  after Daniel's flood in the events file). The bank site sends no timestamp, so this is what
+  makes the attacker's login land inside the flood. Override with the `DEMO_NOW` env var.
+- `alert_id` is the reference the bank page and the console both show. The agent writes the
+  alert itself: an `mfa_flood` alert when it blocks for a flood, an `impossible_travel` alert
+  when it pushes back for a new city. A retry cites the alert that is already open instead
+  of writing a second one.
+- An open `impossible_travel` alert means a human is reviewing. It pushes back, never blocks.
+  The analyst closes it with `resolve_alert(alert_id, customer_id, analyst, "allow" | "lock",
+  city)`. After `allow` the next login from that city is allowed, after `lock` it is blocked.
 
 - It is a plain sync function, safe to call from Streamlit. Do not call it from inside `run(...)`.
 - It never raises. On any failure it returns `push_back` with the error as the reason.

@@ -48,7 +48,7 @@ function normalize(r) {
   let status = "error";
   if (["allowed", "allow", "ok", "success", "active"].includes(raw)) status = "allowed";
   else if (["blocked", "block", "refused", "refuse", "denied", "deny", "locked", "lock"].includes(raw)) status = "blocked";
-  else if (["review", "pending", "step_up", "hold", "alert"].includes(raw)) status = "review";
+  else if (["review", "pending", "push_back", "step_up", "hold", "alert"].includes(raw)) status = "review";
   return {
     status,
     locked: ["locked", "lock"].includes(raw),
