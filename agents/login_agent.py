@@ -226,8 +226,8 @@ def _decide(event, mem, log=_noop):
         flood_total = max(denied, LIVE_ATTEMPTS.get(cid, 0), logged) + 1
         LIVE_ATTEMPTS[cid] = flood_total
         log("sentinel", "alert",
-            f"{cid} has now tried {flood_total} times: {denied} flood prompts + "
-            f"{flood_total - denied} live sign-in attempt{'s' if flood_total - denied != 1 else ''}")
+            f"{cid}: {flood_total} denied sign-in attempts in 10 minutes "
+            f"({denied} before, {flood_total - denied} just now)")
 
     # these are known facts, so the model does not get to overrule them
     must_block = None
