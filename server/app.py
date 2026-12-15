@@ -3,7 +3,7 @@ demo server. one process owns the shared memory, so nothing else should open cog
 this runs. it serves:
 
   /bank           the harbor bank sign-in site (frontend/)
-  /console        the security console: live agent log, analyst review, memory switch
+  /console        the security console: live agent log, analyst review, risk panel, memory switch
   /api/...        what both pages call
 
 run from the repo root:  python -m server
@@ -11,6 +11,7 @@ run from the repo root:  python -m server
 import itertools
 import os
 import pathlib
+import re
 import threading
 import time
 import uuid
@@ -22,7 +23,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from agents.login_agent import DEMO_NOW, decide_login, reset_live, save_attempt, save_decision
-from memory import FakeMemory, Memory, get_logger, run
+from agents.risk import RiskAgent
+from memory import FakeMemory, Memory, get_logger, load_events, run
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 TENANT = "harbor"
@@ -44,6 +46,8 @@ class State:
         self.counter = itertools.count(1)
         self.attempts = {}      # attempt_id -> attempt dict
         self.warm = False
+        self.risk = {}          # customer_id -> risk summary, the console's risk panel
+        self.risk_job = {"running": False, "done": 0, "total": 0, "scanned_at": None}
 
 
 S = State()
@@ -189,6 +193,145 @@ def review(attempt_id: str, body: ReviewIn):
     return public(a)
 
 
+# ---------------------------------------------------------------- risk agent
+
+# both agents write impossible_travel alerts, in two wordings:
+#   risk agent:   "San Francisco, US then London, GB, 120 min apart"
+#   login agent:  "sign-in from London, GB, usually San Francisco, US"
+TRAVEL_CITY = re.compile(r"(?:then|sign-in from) (.+?)(?:, \d+ min apart|, usually|$)")
+
+
+def alert_city(alert):
+    """the city an impossible_travel alert is about, so clearing it is scoped to that city"""
+    if alert.get("kind") != "impossible_travel":
+        return ""
+    m = TRAVEL_CITY.search(alert.get("detail") or "")
+    return m.group(1).strip() if m else ""
+
+
+def risk_summary(report):
+    """the part of a risk report the console shows"""
+    return {
+        "customer_id": report["customer_id"], "score": report["score"], "level": report["level"],
+        "findings": [{k: f.get(k) for k in ("kind", "severity", "detail", "lesson", "alert_id")}
+                     for f in report["findings"]],
+        "open_alerts": [{"id": a["id"], "kind": a["kind"], "detail": a["detail"],
+                         "lesson": a.get("lesson") or None, "city": alert_city(a)}
+                        for a in report["open_alerts"]],
+    }
+
+
+def put_risk(report):
+    with S.lock:
+        if report["findings"]:
+            S.risk[report["customer_id"]] = risk_summary(report)
+        else:
+            S.risk.pop(report["customer_id"], None)
+
+
+def risk_scan_job():
+    """sentinel pass over the telemetry, then a risk report per customer. runs in a thread,
+    every step goes to the console log."""
+    agent = RiskAgent(S.mem)
+    try:
+        events = load_events(TENANT)
+        emit("risk agent", "info", f"scanning {len(events)} telemetry events for mfa floods, "
+             "impossible travel, brute force and password spraying")
+        found = run(agent.scan(events))
+        for f in found:
+            what = f"{f['kind']} on {f['customer_id']}: {f['detail']}, lesson {f['lesson']}"
+            if f["status"] == "cleared":
+                emit("risk agent", "ok", f"skipped {what}. an analyst cleared {f['customer_id']} "
+                     f"for {f['city']}")
+            elif f["status"] == "already_open":
+                emit("risk agent", "info", f"{what}, already open as {f['alert_id']}")
+            elif S.mem.enabled:
+                emit("risk agent", "alert", f"opened {f['alert_id']} {what}")
+                emit("memory", "info", f"wrote alert {f['alert_id']} to {TENANT}__alerts")
+            else:
+                emit("risk agent", "warn", f"found {what}. memory is off, so no alert was written")
+        if not found:
+            emit("risk agent", "ok", "no attacks found in the telemetry")
+
+        customers = sorted({e["customer_id"] for e in events})
+        with S.lock:
+            S.risk_job["total"] = len(customers)
+        for cid in customers:   # each card shows as soon as its report is ready
+            put_risk(run(agent.assess(cid)))
+            with S.lock:
+                S.risk_job["done"] += 1
+        with S.lock:
+            for cid in set(S.risk) - set(customers):   # not in telemetry, nothing to say
+                del S.risk[cid]
+            board = dict(S.risk)
+        if board:
+            top = max(board.values(), key=lambda r: r["score"])
+            emit("risk agent", "warn", f"risk reports done: {len(board)} of {len(customers)} customers "
+                 f"flagged, highest {top['customer_id']} at {top['score']}/100 ({top['level']})")
+        else:
+            emit("risk agent", "ok", f"risk reports done: none of {len(customers)} customers flagged"
+                 + ("" if S.mem.enabled else ", memory is off so there is nothing to recall"))
+    except Exception as exc:
+        emit("risk agent", "error", f"risk scan failed: {type(exc).__name__}: {exc}")
+    finally:
+        with S.lock:
+            S.risk_job.update(running=False, scanned_at=time.strftime("%H:%M:%S"))
+
+
+@app.get("/api/risk")
+def risk():
+    with S.lock:
+        board = sorted(S.risk.values(), key=lambda r: (-r["score"], r["customer_id"]))
+        return {**S.risk_job, "customers": board}
+
+
+@app.post("/api/risk/scan")
+def risk_scan():
+    with S.lock:
+        if S.risk_job["running"]:
+            raise HTTPException(409, "a risk scan is already running")
+        S.risk_job.update(running=True, done=0, total=0)
+    threading.Thread(target=risk_scan_job, daemon=True).start()
+    return risk()
+
+
+class RiskReviewIn(BaseModel):
+    customer_id: str
+    decision: str           # allow | lock
+    analyst: str = ANALYST
+
+
+@app.post("/api/risk/alerts/{alert_id}")
+def risk_review(alert_id: str, body: RiskReviewIn):
+    """the analyst's call on an open alert from the risk panel. goes to memory through
+    resolve_alert, then the risk agent reassesses the customer."""
+    if body.decision not in ("allow", "lock"):
+        raise HTTPException(400, "decision must be allow or lock")
+    if not S.mem.enabled:
+        raise HTTPException(409, "memory is off, so there is no alert to resolve")
+    cid = body.customer_id.strip().lower()
+    alert = next((a for a in run(S.mem.open_alerts(cid)) if a["id"] == alert_id), None)
+    if not alert:
+        raise HTTPException(404, f"no open alert {alert_id} for {cid}")
+    city = alert_city(alert)
+    emit("analyst", "info", f"{body.analyst} chose {body.decision.upper()} for {alert_id} "
+         f"({alert['kind']} on {cid})")
+    if body.decision == "allow":
+        note = f"confirmed it is really the customer in {city}" if city else "false alarm, confirmed with the customer"
+    else:
+        note = "could not confirm, account locked"
+    run(S.mem.resolve_alert(alert_id, cid, body.analyst, body.decision, city, note))
+    done = (f"{cid} cleared for {city}" if city else f"{alert_id} closed") if body.decision == "allow" \
+        else f"{cid} locked"
+    emit("memory", "info", f"wrote correction for {alert_id} to {TENANT}__alerts through cognee improve: {done}")
+    report = run(RiskAgent(S.mem).assess(cid))
+    put_risk(report)
+    emit("risk agent", "alert" if report["level"] in ("high", "critical") else "ok",
+         f"reassessed {cid}: {report['score']}/100 ({report['level']}), "
+         f"{len(report['open_alerts'])} open alerts")
+    return risk()
+
+
 @app.get("/api/state")
 def state():
     return {"tenant": TENANT, "memory_enabled": S.mem.enabled, "warm": S.warm,
@@ -226,6 +369,8 @@ def reset():
     with S.lock:
         S.attempts.clear()
         S.events.clear()
+        S.risk.clear()
+        S.risk_job.update(done=0, total=0, scanned_at=None)
     emit("server", "info", f"demo reset: {cleared}, customers and playbook kept")
     return state()
 

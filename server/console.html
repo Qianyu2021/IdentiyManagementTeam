@@ -70,6 +70,32 @@
     .hint { margin: 22px 20px 0; font-size: 13px; color: var(--muted); }
     .hint a { color: var(--text); }
 
+    /* risk panel: one card per flagged customer, edge colour is the risk level */
+    .riskhead { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 30px 20px 10px; }
+    .riskhead h2 { margin: 0; }
+    .scan { border: 0; border-radius: 6px; padding: 8px 14px; font-weight: 700; background: var(--focus); color: var(--ink); }
+    .scan:disabled { opacity: .6; cursor: progress; }
+    .rstatus { margin: 0 20px 12px; font-size: 13px; color: var(--muted); }
+    .rcard { margin: 0 20px 12px; padding: 14px 16px; border-radius: 8px; background: var(--ink-3);
+             border: 1px solid var(--line); border-left: 4px solid var(--starboard); }
+    .rcard.critical, .rcard.high { border-left-color: var(--port); }
+    .rcard.medium { border-left-color: var(--beacon); }
+    .rtop { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+    .rtop h3 { margin: 0; font-size: 16px; color: #fff; }
+    .score { font-weight: 700; font-variant-numeric: tabular-nums; }
+    .score small { font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin-left: 4px; }
+    .rcard.critical .score, .rcard.high .score { color: #FFD9D6; }
+    .rcard.medium .score { color: #F6DDAA; }
+    .rfind { margin: 8px 0 0; padding: 0; list-style: none; font-size: 13px; }
+    .rfind li { padding: 2px 0; }
+    .rfind b { font-weight: 600; }
+    .rfind span { color: var(--muted); }
+    .ralert { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+    .ralert p { margin: 0 0 8px; font-size: 13px; }
+    .ralert .btns { display: flex; gap: 8px; }
+    .ralert button { flex: 1; padding: 8px; border-radius: 6px; font-weight: 700; border: 0; font-size: 13px; }
+    .ralert button:disabled { opacity: .5; cursor: progress; }
+
     @media (max-width: 900px) { .grid { grid-template-columns: 1fr; height: auto; } aside { border-left: 0; border-top: 1px solid var(--line); } }
     @media (prefers-reduced-motion: reduce) { .row.new { animation: none; } }
   </style>
@@ -91,6 +117,9 @@
     <aside>
       <h2>Waiting for a fraud analyst</h2>
       <div id="reviews"><p class="none">No sign-ins need a decision.</p></div>
+      <div class="riskhead"><h2>Risk agent</h2><button id="scan" class="scan" type="button">Run risk scan</button></div>
+      <p id="rstatus" class="rstatus">Not scanned yet.</p>
+      <div id="risk"></div>
       <p class="hint">Bank site: <a href="/bank/" target="_blank" rel="noopener">/bank</a></p>
     </aside>
   </div>
@@ -159,6 +188,75 @@
     } finally { busy.delete(b.dataset.id); }
   });
 
+  const rbusy = new Set();
+  let lastRisk = "";
+
+  function riskCard(c) {
+    const finds = c.findings.map((f) =>
+      `<li><b>${esc(f.kind)}</b> <span>${esc(f.detail)}${f.lesson ? `, ${esc(f.lesson)}` : ""}</span></li>`).join("");
+    const alerts = c.open_alerts.map((a) => {
+      const off = rbusy.has(a.id) ? "disabled" : "";
+      const clear = a.city ? `It's really them in ${esc(a.city)}` : "False alarm";
+      return `
+        <div class="ralert">
+          <p>Open alert <b>${esc(a.id)}</b>, ${esc(a.kind)}${a.lesson ? `, lesson ${esc(a.lesson)}` : ""}</p>
+          <div class="btns">
+            <button class="approve" data-alert="${esc(a.id)}" data-cid="${esc(c.customer_id)}" data-d="allow" ${off}>${clear}</button>
+            <button class="lock" data-alert="${esc(a.id)}" data-cid="${esc(c.customer_id)}" data-d="lock" ${off}>Lock account</button>
+          </div>
+        </div>`;
+    }).join("");
+    return `
+      <div class="rcard ${esc(c.level)}">
+        <div class="rtop"><h3>${esc(c.customer_id)}</h3><span class="score">${esc(c.score)}/100<small>${esc(c.level)}</small></span></div>
+        <ul class="rfind">${finds}</ul>${alerts}
+      </div>`;
+  }
+
+  function renderRisk(r) {
+    const scan = $("scan");
+    scan.disabled = r.running;
+    scan.textContent = r.running ? "Scanning" : "Run risk scan";
+    $("rstatus").textContent = r.running
+      ? (r.total ? `Writing risk reports, ${r.done} of ${r.total} customers.` : "Scanning telemetry.")
+      : r.scanned_at
+        ? `Last scan ${r.scanned_at}. ${r.customers.length ? `${r.customers.length} customers flagged, highest risk first.` : "No customers flagged."}`
+        : "Not scanned yet.";
+    const key = JSON.stringify([r.customers, [...rbusy]]);
+    if (key === lastRisk) return;   // keep the buttons steady between polls
+    lastRisk = key;
+    $("risk").innerHTML = r.customers.map(riskCard).join("");
+  }
+
+  async function refreshRisk() {
+    try { renderRisk(await (await fetch("/api/risk")).json()); } catch (err) {}
+  }
+
+  async function pollRisk() {
+    await refreshRisk();
+    setTimeout(pollRisk, 1500);
+  }
+
+  $("scan").addEventListener("click", async () => {
+    $("scan").disabled = true;
+    await fetch("/api/risk/scan", { method: "POST" });
+    refreshRisk();
+  });
+
+  $("risk").addEventListener("click", async (ev) => {
+    const b = ev.target.closest("button[data-alert]");
+    if (!b) return;
+    rbusy.add(b.dataset.alert);
+    b.closest(".ralert").querySelectorAll("button").forEach((x) => (x.disabled = true));
+    try {
+      const res = await fetch(`/api/risk/alerts/${encodeURIComponent(b.dataset.alert)}`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ customer_id: b.dataset.cid, decision: b.dataset.d }),
+      });
+      if (!res.ok) alert((await res.json()).detail || "could not resolve the alert");
+    } finally { rbusy.delete(b.dataset.alert); lastRisk = ""; refreshRisk(); }
+  });
+
   async function pollState() {
     try {
       const s = await (await fetch("/api/state")).json();
@@ -181,9 +279,10 @@
     await fetch("/api/reset", { method: "POST" });
     since = 0;
     $("log").innerHTML = `<p class="empty">Waiting for the first sign-in.</p>`;
+    lastRisk = ""; refreshRisk();
   });
 
-  pollEvents(); pollReviews(); pollState();
+  pollEvents(); pollReviews(); pollState(); pollRisk();
 </script>
 </body>
 </html>
