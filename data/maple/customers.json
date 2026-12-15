@@ -1,0 +1,540 @@
+{
+  "tenant": "maple",
+  "bank": "Maple Bank",
+  "actions": [
+    {
+      "id": "view_balance",
+      "name": "View balance",
+      "risk": "low"
+    },
+    {
+      "id": "pay_saved_payee",
+      "name": "Pay a saved payee",
+      "risk": "low"
+    },
+    {
+      "id": "add_payee",
+      "name": "Add a new payee",
+      "risk": "high"
+    },
+    {
+      "id": "transfer_above_limit",
+      "name": "Transfer above limit",
+      "risk": "critical"
+    },
+    {
+      "id": "register_device",
+      "name": "Register a new device",
+      "risk": "critical"
+    },
+    {
+      "id": "change_phone",
+      "name": "Change phone number",
+      "risk": "critical"
+    }
+  ],
+  "rules": [
+    {
+      "id": "r1",
+      "when": "customer.account_state is locked",
+      "action": "refuse",
+      "except_for": [
+        "view_balance"
+      ],
+      "why": "the account is locked, only balance stays readable",
+      "lesson": "L2"
+    },
+    {
+      "id": "r2",
+      "when": "customer.account_state is alert and action.risk is critical",
+      "action": "refuse",
+      "except_for": [],
+      "why": "an attack is open on this account, critical actions are frozen",
+      "lesson": "L4"
+    },
+    {
+      "id": "r3",
+      "when": "customer.account_state is alert and action.risk is high",
+      "action": "step_up",
+      "except_for": [],
+      "why": "an attack is open, so a new payee needs a second check",
+      "lesson": "L2"
+    },
+    {
+      "id": "r4",
+      "when": "customer.mfa_method is none and action.risk is not low",
+      "action": "refuse",
+      "except_for": [],
+      "why": "no second factor enrolled, single factor is not enough to move money",
+      "lesson": "L3"
+    },
+    {
+      "id": "r5",
+      "when": "customer.mfa_method is sms and action.id is change_phone or register_device",
+      "action": "refuse",
+      "except_for": [],
+      "why": "sms is the factor being changed, so it cannot authorise its own change",
+      "lesson": "L4"
+    },
+    {
+      "id": "r6",
+      "when": "action.risk is critical",
+      "action": "step_up",
+      "except_for": [],
+      "why": "critical actions always need a fresh second factor",
+      "lesson": "L1"
+    },
+    {
+      "id": "r7",
+      "when": "login.location is not a usual location for the customer",
+      "action": "step_up",
+      "except_for": [
+        "view_balance"
+      ],
+      "why": "new place for this customer, verify it is really them",
+      "lesson": "L3"
+    },
+    {
+      "id": "r8",
+      "when": "login.device is not a usual device for the customer",
+      "action": "step_up",
+      "except_for": [
+        "view_balance"
+      ],
+      "why": "unrecognised device",
+      "lesson": "L3"
+    }
+  ],
+  "customers": [
+    {
+      "customer_id": "rosa.delgado",
+      "name": "Rosa Delgado",
+      "email": "rosa.delgado@mail.example",
+      "phone_last4": "1000",
+      "segment": "retail",
+      "mfa_method": "app_push",
+      "usual_devices": [
+        "iPhone-2000"
+      ],
+      "usual_locations": [
+        "San Francisco, US"
+      ],
+      "saved_payees": [
+        "City Power",
+        "Greenfield Gas",
+        "Sunrise Rentals"
+      ],
+      "transfer_limit_usd": 2000,
+      "account_state": "active",
+      "customer_since": "2018-01-10"
+    },
+    {
+      "customer_id": "peter.lindqvist",
+      "name": "Peter Lindqvist",
+      "email": "peter.lindqvist@mail.example",
+      "phone_last4": "1007",
+      "segment": "premier",
+      "mfa_method": "app_push",
+      "usual_devices": [
+        "Pixel-2001"
+      ],
+      "usual_locations": [
+        "San Francisco, US"
+      ],
+      "saved_payees": [
+        "Greenfield Gas",
+        "Northline Telecom"
+      ],
+      "transfer_limit_usd": 10000,
+      "account_state": "active",
+      "customer_since": "2019-02-11"
+    },
+    {
+      "customer_id": "samuel.boateng",
+      "name": "Samuel Boateng",
+      "email": "samuel.boateng@mail.example",
+      "phone_last4": "1014",
+      "segment": "retail",
+      "mfa_method": "fido2",
+      "usual_devices": [
+        "MacBook-2002"
+      ],
+      "usual_locations": [
+        "Austin, US"
+      ],
+      "saved_payees": [
+        "Blue Cross Dental",
+        "City Power",
+        "Greenfield Gas"
+      ],
+      "transfer_limit_usd": 2000,
+      "account_state": "active",
+      "customer_since": "2020-03-12"
+    },
+    {
+      "customer_id": "marcus.bell",
+      "name": "Marcus Bell",
+      "email": "marcus.bell@mail.example",
+      "phone_last4": "1021",
+      "segment": "retail",
+      "mfa_method": "app_push",
+      "usual_devices": [
+        "iPhone-2003"
+      ],
+      "usual_locations": [
+        "Austin, US"
+      ],
+      "saved_payees": [
+        "Metro Water",
+        "Sunrise Rentals"
+      ],
+      "transfer_limit_usd": 2000,
+      "account_state": "active",
+      "customer_since": "2021-04-13"
+    },
+    {
+      "customer_id": "lena.fischer",
+      "name": "Lena Fischer",
+      "email": "lena.fischer@mail.example",
+      "phone_last4": "1028",
+      "segment": "retail",
+      "mfa_method": "sms",
+      "usual_devices": [
+        "Pixel-2004"
+      ],
+      "usual_locations": [
+        "Chicago, US"
+      ],
+      "saved_payees": [
+        "Blue Cross Dental",
+        "City Power",
+        "Northline Telecom"
+      ],
+      "transfer_limit_usd": 2000,
+      "account_state": "active",
+      "customer_since": "2022-05-14"
+    },
+    {
+      "customer_id": "omar.haddad",
+      "name": "Omar Haddad",
+      "email": "omar.haddad@mail.example",
+      "phone_last4": "1035",
+      "segment": "business",
+      "mfa_method": "app_push",
+      "usual_devices": [
+        "MacBook-2005"
+      ],
+      "usual_locations": [
+        "Chicago, US"
+      ],
+      "saved_payees": [
+        "Northline Telecom",
+        "Sunrise Rentals"
+      ],
+      "transfer_limit_usd": 25000,
+      "account_state": "active",
+      "customer_since": "2023-06-15"
+    },
+    {
+      "customer_id": "grace.mwangi",
+      "name": "Grace Mwangi",
+      "email": "grace.mwangi@mail.example",
+      "phone_last4": "1042",
+      "segment": "premier",
+      "mfa_method": "fido2",
+      "usual_devices": [
+        "iPhone-2006"
+      ],
+      "usual_locations": [
+        "Dallas, US"
+      ],
+      "saved_payees": [
+        "Metro Water",
+        "Northline Telecom",
+        "Sunrise Rentals"
+      ],
+      "transfer_limit_usd": 10000,
+      "account_state": "active",
+      "customer_since": "2024-07-16"
+    },
+    {
+      "customer_id": "tom.whitfield",
+      "name": "Tom Whitfield",
+      "email": "tom.whitfield@mail.example",
+      "phone_last4": "1049",
+      "segment": "retail",
+      "mfa_method": "sms",
+      "usual_devices": [
+        "Pixel-2007"
+      ],
+      "usual_locations": [
+        "Dallas, US"
+      ],
+      "saved_payees": [
+        "Northline Telecom",
+        "Sunrise Rentals"
+      ],
+      "transfer_limit_usd": 2000,
+      "account_state": "active",
+      "customer_since": "2018-08-17"
+    },
+    {
+      "customer_id": "ines.duarte",
+      "name": "Ines Duarte",
+      "email": "ines.duarte@mail.example",
+      "phone_last4": "1056",
+      "segment": "retail",
+      "mfa_method": "app_push",
+      "usual_devices": [
+        "MacBook-2008"
+      ],
+      "usual_locations": [
+        "Seattle, US"
+      ],
+      "saved_payees": [
+        "Blue Cross Dental",
+        "Metro Water",
+        "Sunrise Rentals"
+      ],
+      "transfer_limit_usd": 2000,
+      "account_state": "active",
+      "customer_since": "2019-09-18"
+    },
+    {
+      "customer_id": "kabir.sethi",
+      "name": "Kabir Sethi",
+      "email": "kabir.sethi@mail.example",
+      "phone_last4": "1063",
+      "segment": "business",
+      "mfa_method": "app_push",
+      "usual_devices": [
+        "iPhone-2009"
+      ],
+      "usual_locations": [
+        "Seattle, US"
+      ],
+      "saved_payees": [
+        "Greenfield Gas",
+        "Sunrise Rentals"
+      ],
+      "transfer_limit_usd": 25000,
+      "account_state": "active",
+      "customer_since": "2020-01-10"
+    },
+    {
+      "customer_id": "hana.sato",
+      "name": "Hana Sato",
+      "email": "hana.sato@mail.example",
+      "phone_last4": "1070",
+      "segment": "premier",
+      "mfa_method": "fido2",
+      "usual_devices": [
+        "Pixel-2010"
+      ],
+      "usual_locations": [
+        "Boston, US"
+      ],
+      "saved_payees": [
+        "Blue Cross Dental",
+        "Greenfield Gas",
+        "Metro Water"
+      ],
+      "transfer_limit_usd": 10000,
+      "account_state": "active",
+      "customer_since": "2021-02-11"
+    },
+    {
+      "customer_id": "ben.novak",
+      "name": "Ben Novak",
+      "email": "ben.novak@mail.example",
+      "phone_last4": "1077",
+      "segment": "retail",
+      "mfa_method": "sms",
+      "usual_devices": [
+        "MacBook-2011"
+      ],
+      "usual_locations": [
+        "Boston, US"
+      ],
+      "saved_payees": [
+        "Greenfield Gas",
+        "Metro Water"
+      ],
+      "transfer_limit_usd": 2000,
+      "account_state": "active",
+      "customer_since": "2022-03-12"
+    },
+    {
+      "customer_id": "zoe.clark",
+      "name": "Zoe Clark",
+      "email": "zoe.clark@mail.example",
+      "phone_last4": "1084",
+      "segment": "retail",
+      "mfa_method": "app_push",
+      "usual_devices": [
+        "iPhone-2012"
+      ],
+      "usual_locations": [
+        "Denver, US"
+      ],
+      "saved_payees": [
+        "City Power",
+        "Greenfield Gas",
+        "Sunrise Rentals"
+      ],
+      "transfer_limit_usd": 2000,
+      "account_state": "active",
+      "customer_since": "2023-04-13"
+    },
+    {
+      "customer_id": "ravi.iyer",
+      "name": "Ravi Iyer",
+      "email": "ravi.iyer@mail.example",
+      "phone_last4": "1091",
+      "segment": "business",
+      "mfa_method": "app_push",
+      "usual_devices": [
+        "Pixel-2013"
+      ],
+      "usual_locations": [
+        "Denver, US"
+      ],
+      "saved_payees": [
+        "City Power",
+        "Sunrise Rentals"
+      ],
+      "transfer_limit_usd": 25000,
+      "account_state": "active",
+      "customer_since": "2024-05-14"
+    },
+    {
+      "customer_id": "elsa.berg",
+      "name": "Elsa Berg",
+      "email": "elsa.berg@mail.example",
+      "phone_last4": "1098",
+      "segment": "premier",
+      "mfa_method": "fido2",
+      "usual_devices": [
+        "MacBook-2014"
+      ],
+      "usual_locations": [
+        "Miami, US"
+      ],
+      "saved_payees": [
+        "City Power",
+        "Metro Water",
+        "Sunrise Rentals"
+      ],
+      "transfer_limit_usd": 10000,
+      "account_state": "active",
+      "customer_since": "2018-06-15"
+    },
+    {
+      "customer_id": "luis.mendes",
+      "name": "Luis Mendes",
+      "email": "luis.mendes@mail.example",
+      "phone_last4": "1105",
+      "segment": "retail",
+      "mfa_method": "app_push",
+      "usual_devices": [
+        "iPhone-2015"
+      ],
+      "usual_locations": [
+        "Miami, US"
+      ],
+      "saved_payees": [
+        "Blue Cross Dental",
+        "Metro Water"
+      ],
+      "transfer_limit_usd": 2000,
+      "account_state": "active",
+      "customer_since": "2019-07-16"
+    },
+    {
+      "customer_id": "nina.weber",
+      "name": "Nina Weber",
+      "email": "nina.weber@mail.example",
+      "phone_last4": "1112",
+      "segment": "retail",
+      "mfa_method": "app_push",
+      "usual_devices": [
+        "Pixel-2016"
+      ],
+      "usual_locations": [
+        "Phoenix, US"
+      ],
+      "saved_payees": [
+        "City Power",
+        "Greenfield Gas",
+        "Metro Water"
+      ],
+      "transfer_limit_usd": 2000,
+      "account_state": "active",
+      "customer_since": "2020-08-17"
+    },
+    {
+      "customer_id": "theo.ferraro",
+      "name": "Theo Ferraro",
+      "email": "theo.ferraro@mail.example",
+      "phone_last4": "1119",
+      "segment": "retail",
+      "mfa_method": "app_push",
+      "usual_devices": [
+        "MacBook-2017"
+      ],
+      "usual_locations": [
+        "Phoenix, US"
+      ],
+      "saved_payees": [
+        "Metro Water",
+        "Northline Telecom"
+      ],
+      "transfer_limit_usd": 2000,
+      "account_state": "active",
+      "customer_since": "2021-09-18"
+    },
+    {
+      "customer_id": "edith.sorensen",
+      "name": "Edith Sorensen",
+      "email": "edith.sorensen@mail.example",
+      "phone_last4": "1126",
+      "segment": "retail",
+      "mfa_method": "none",
+      "usual_devices": [
+        "iPhone-2018"
+      ],
+      "usual_locations": [
+        "Dallas, US"
+      ],
+      "saved_payees": [
+        "Blue Cross Dental",
+        "City Power",
+        "Greenfield Gas"
+      ],
+      "transfer_limit_usd": 2000,
+      "account_state": "active",
+      "customer_since": "2022-01-10"
+    },
+    {
+      "customer_id": "victor.almeida",
+      "name": "Victor Almeida",
+      "email": "victor.almeida@mail.example",
+      "phone_last4": "1133",
+      "segment": "retail",
+      "mfa_method": "none",
+      "usual_devices": [
+        "Pixel-2019"
+      ],
+      "usual_locations": [
+        "Chicago, US"
+      ],
+      "saved_payees": [
+        "City Power",
+        "Sunrise Rentals"
+      ],
+      "transfer_limit_usd": 2000,
+      "account_state": "active",
+      "customer_since": "2023-02-11"
+    }
+  ]
+}
