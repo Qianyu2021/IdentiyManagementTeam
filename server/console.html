@@ -220,8 +220,8 @@
     $("rstatus").textContent = r.running
       ? (r.total ? `Writing risk reports, ${r.done} of ${r.total} customers.` : "Scanning telemetry.")
       : r.scanned_at
-        ? `Last scan ${r.scanned_at}. ${r.customers.length ? `${r.customers.length} customers flagged, highest risk first.` : "No customers flagged."}`
-        : "Not scanned yet.";
+        ? `Last scan ${r.scanned_at}${r.scope ? ` of ${r.scope}` : ""}. ${r.customers.length ? `${r.customers.length} customers flagged, highest risk first.` : "No customers flagged."}`
+        : "Not scanned yet. The scan covers customers who have tried to sign in.";
     const key = JSON.stringify([r.customers, [...rbusy]]);
     if (key === lastRisk) return;   // keep the buttons steady between polls
     lastRisk = key;

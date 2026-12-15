@@ -45,6 +45,7 @@ class State:
         self.events = []
         self.counter = itertools.count(1)
         self.attempts = {}      # attempt_id -> attempt dict
+        self.signed_in = []     # customers who tried to sign in this session, what the risk scan covers
         self.warm = False
         self.risk = {}          # customer_id -> risk summary, the console's risk panel
         self.risk_job = {"running": False, "done": 0, "total": 0, "scanned_at": None}
@@ -126,6 +127,8 @@ def login(body: LoginIn):
     }
     with S.lock:
         S.attempts[attempt_id] = attempt
+        if cid not in S.signed_in:
+            S.signed_in.append(cid)
 
     level = {"allowed": "ok", "blocked": "alert", "locked": "alert", "review": "warn"}[status]
     ref = f", reference {attempt['alert_id']}" if attempt["alert_id"] else ""
@@ -229,13 +232,16 @@ def put_risk(report):
             S.risk.pop(report["customer_id"], None)
 
 
-def risk_scan_job():
+def risk_scan_job(customers=None):
     """sentinel pass over the telemetry, then a risk report per customer. runs in a thread,
     every step goes to the console log."""
     agent = RiskAgent(S.mem)
     try:
         events = load_events(TENANT)
-        emit("risk agent", "info", f"scanning {len(events)} telemetry events for mfa floods, "
+        if customers is not None:   # only the people who tried to sign in, not the whole bank
+            events = [e for e in events if e["customer_id"] in customers]
+        who = "every customer" if customers is None else ", ".join(sorted(customers))
+        emit("risk agent", "info", f"scanning {len(events)} telemetry events for {who}: mfa floods, "
              "impossible travel, brute force and password spraying")
         found = run(agent.scan(events))
         for f in found:
@@ -253,23 +259,25 @@ def risk_scan_job():
         if not found:
             emit("risk agent", "ok", "no attacks found in the telemetry")
 
-        customers = sorted({e["customer_id"] for e in events})
+        customers_seen = sorted({e["customer_id"] for e in events})
+        scope_all = customers is None
         with S.lock:
-            S.risk_job["total"] = len(customers)
-        for cid in customers:   # each card shows as soon as its report is ready
+            S.risk_job["total"] = len(customers_seen)
+        for cid in customers_seen:   # each card shows as soon as its report is ready
             put_risk(run(agent.assess(cid)))
             with S.lock:
                 S.risk_job["done"] += 1
         with S.lock:
-            for cid in set(S.risk) - set(customers):   # not in telemetry, nothing to say
-                del S.risk[cid]
+            if scope_all:   # a full scan also drops cards for people with no telemetry
+                for cid in set(S.risk) - set(customers_seen):
+                    del S.risk[cid]
             board = dict(S.risk)
         if board:
             top = max(board.values(), key=lambda r: r["score"])
-            emit("risk agent", "warn", f"risk reports done: {len(board)} of {len(customers)} customers "
+            emit("risk agent", "warn", f"risk reports done: {len(board)} of {len(customers_seen)} customers "
                  f"flagged, highest {top['customer_id']} at {top['score']}/100 ({top['level']})")
         else:
-            emit("risk agent", "ok", f"risk reports done: none of {len(customers)} customers flagged"
+            emit("risk agent", "ok", f"risk reports done: none of {len(customers_seen)} customers flagged"
                  + ("" if S.mem.enabled else ", memory is off so there is nothing to recall"))
     except Exception as exc:
         emit("risk agent", "error", f"risk scan failed: {type(exc).__name__}: {exc}")
@@ -286,12 +294,22 @@ def risk():
 
 
 @app.post("/api/risk/scan")
-def risk_scan():
+def risk_scan(all: bool = False):
+    """scans the customers who tried to sign in this session. ?all=1 scans the whole bank."""
     with S.lock:
         if S.risk_job["running"]:
             raise HTTPException(409, "a risk scan is already running")
-        S.risk_job.update(running=True, done=0, total=0)
-    threading.Thread(target=risk_scan_job, daemon=True).start()
+        scope = None if all else list(S.signed_in)
+        if scope is not None and not scope:
+            empty = True
+        else:
+            empty = False
+            S.risk_job.update(running=True, done=0, total=0,
+                              scope="every customer" if scope is None else ", ".join(sorted(scope)))
+    if empty:
+        emit("risk agent", "info", "nobody has tried to sign in yet, so there is nothing to scan")
+        return risk()
+    threading.Thread(target=risk_scan_job, args=(scope,), daemon=True).start()
     return risk()
 
 
@@ -370,7 +388,8 @@ def reset():
         S.attempts.clear()
         S.events.clear()
         S.risk.clear()
-        S.risk_job.update(done=0, total=0, scanned_at=None)
+        S.signed_in.clear()
+        S.risk_job.update(done=0, total=0, scanned_at=None, scope=None)
     emit("server", "info", f"demo reset: {cleared}, customers and playbook kept")
     return state()
 

@@ -21,7 +21,7 @@ def fresh():
 
 
 def scan():
-    assert client.post("/api/risk/scan").status_code == 200
+    assert client.post("/api/risk/scan?all=1").status_code == 200
     for _ in range(200):
         r = client.get("/api/risk").json()
         if not r["running"]:
@@ -103,3 +103,27 @@ def test_alert_city_reads_both_wordings():
     assert city({"kind": "impossible_travel",
                  "detail": "sign-in from Lagos, NG, usually San Francisco, US"}) == "Lagos, NG"
     assert city({"kind": "mfa_flood", "detail": "20 denied push prompts in 19 min"}) == ""
+
+
+def scoped_scan():
+    assert client.post("/api/risk/scan").status_code == 200
+    for _ in range(200):
+        r = client.get("/api/risk").json()
+        if not r["running"]:
+            return r
+        time.sleep(0.05)
+    raise AssertionError("risk scan did not finish")
+
+
+def test_scan_with_nobody_signed_in_does_nothing():
+    r = scoped_scan()
+    assert r["customers"] == [] and r["scanned_at"] is None
+    assert any("nobody has tried to sign in" in m for m in log())
+
+
+def test_scan_covers_only_the_customer_who_signed_in():
+    client.post("/api/login", json={"customer_id": "daniel.okafor", "device": "iPhone-2000", "location": "Unknown"})
+    r = scoped_scan()
+    assert list(board(r)) == ["daniel.okafor"]
+    assert r["scope"] == "daniel.okafor"
+    assert server.run(server.S.mem.open_alerts("anna.kowalski")) == []
