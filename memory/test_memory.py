@@ -116,6 +116,13 @@ async def main():
     check("playbook_for unknown is None", await fm.playbook_for("nope") is None)
     check("lesson() returns L4 text", "support desk" in (await fm.lesson("L4") or ""))
 
+    rl = await fm.rules()
+    check("rules() has 8 rules", len(rl) == 8, list(rl))
+    check("r1 except_for view_balance", rl.get("r1", {}).get("except_for") == ["view_balance"], rl.get("r1"))
+    check("r5 mentions change_phone or register_device",
+          "change_phone or register_device" in rl.get("r5", {}).get("when", ""), rl.get("r5"))
+    check("rules() off is empty", await FakeMemory("harbor", enabled=False).rules() == {})
+
     print("\nhelpers: use case 1, stop the attacker")
     aid = await fm.add_alert("daniel.okafor", "mfa_flood", "20 denied prompts in 18 min", "L2")
     check("add_alert returns an id", aid.startswith("A-"), aid)

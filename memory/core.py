@@ -227,6 +227,18 @@ def parse_playbook(text):
     }
 
 
+RULE_RE = re.compile(
+    r"Access rule (\w+): when (.+?), the decision is (\w+), because (.+?)\. "
+    r"This rule comes from breach lesson (\w+)\.(?: This rule does not apply to ([^.]+)\.)?")
+
+
+def parse_rules(text):
+    """every access rule inside one recalled chunk"""
+    return [{"id": m.group(1), "when": m.group(2), "action": m.group(3), "why": m.group(4),
+             "lesson": m.group(5), "except_for": _comma(m.group(6))}
+            for m in RULE_RE.finditer(text)]
+
+
 def parse_log(text):
     """every ALERT, RESOLVED and REFUSED entry inside one recalled chunk"""
     out = []
@@ -275,6 +287,16 @@ class MemoryHelpers:
                     pb["source"] = h["dataset"]
                     return pb
         return None
+
+    async def rules(self):
+        """the access rules: {rule_id: {id, when, action, why, lesson, except_for, source}}"""
+        hits = await self.recall("Access rule", domains=["playbook"], limit=40)
+        out = {}
+        for h in hits:
+            for r in parse_rules(h["text"]):
+                r["source"] = h["dataset"]
+                out[r["id"]] = r
+        return out
 
     async def lesson(self, lesson_id):
         """the full text of one breach lesson, e.g. "L2" """

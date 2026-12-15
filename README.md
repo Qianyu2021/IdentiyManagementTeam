@@ -11,6 +11,9 @@ Built for Agentic AI Hackathon 2.0, Track 3: Multi-Agent Teams With Shared Memor
 
 ```
 memory/     shared memory layer: Cognee wrapper, playbook and alerts helpers, scripts
+agents/     Identity Agent, Risk Agent and the orchestrator (design in agents/DESIGN.md)
+app.py      Streamlit demo
+tests/      agent tests, run against FakeMemory
 data/       sample data per bank: customers, breach lessons, response playbook, login events
 AGENTS.md   rules for coding agents working in this repo
 ```
@@ -27,3 +30,26 @@ python -m memory.reset_alerts harbor
 ```
 
 Full setup, the API, and the two demo use cases are in [memory/README.md](memory/README.md).
+
+## Agents
+
+Two agents work through the shared Cognee memory. They are deterministic and need no LLM key.
+
+- **Risk Agent** (`agents/risk.py`) scans login telemetry for MFA push floods, impossible
+  travel, brute-force password guessing and password spraying. It opens an alert in memory
+  for each attack, skipping alerts already open and cities an analyst has cleared. It also
+  watches request velocity: repeated refused requests open a `request_burst` alert. For any
+  customer it builds a risk report: open alerts, MFA posture, past incidents from the alerts
+  log, the matching playbooks, and the breach lessons behind them.
+- **Identity Agent** (`agents/identity.py`) handles a customer's request. It verifies the
+  customer against their profile in memory, then decides allow, step-up or refuse for each
+  action. It applies the access rules recalled from memory and the playbook constraints in
+  the risk report. The most restrictive reason wins, and every reason cites a rule, an alert
+  id and a lesson.
+- **Orchestrator** (`agents/orchestrator.py`) parses the request into actions and runs both
+  agents. It writes refusals back to memory and asks the Risk Agent to check velocity.
+
+```sh
+python -m pytest tests -q           # agent tests, FakeMemory, no cognee needed
+streamlit run app.py                # demo; run python -m memory.load harbor first
+```
