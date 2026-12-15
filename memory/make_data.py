@@ -1,9 +1,9 @@
 # generates the two sample sources plus replayed events for both banks
-# run once: python make_data.py
+# run once: python -m memory.make_data
 import json, random, pathlib, datetime
 
 random.seed(11)
-ROOT = pathlib.Path(__file__).resolve().parent
+ROOT = pathlib.Path(__file__).resolve().parents[1]   # repo root, where data/ lives
 
 # the six things a customer can ask the assistant to do, with risk tiers
 ACTIONS = [

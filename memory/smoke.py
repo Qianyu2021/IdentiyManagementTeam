@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """runs every helper against real cognee once and times it.
-run after load.py, then run reset_alerts.py so the demo starts clean."""
+run after python -m memory.load, then python -m memory.reset_alerts so the demo starts clean."""
+import pathlib as _pathlib
+import sys as _sys
+
+_sys.path.insert(0, str(_pathlib.Path(__file__).resolve().parents[1]))   # so `python memory/x.py` also works
 import asyncio
 import time
 
@@ -36,7 +40,7 @@ async def main():
     ok = bool(d and pb and "change_phone" in pb["refuse"]
               and any(a["id"] == aid for a in op) and st == "active")
     if ok:
-        log.info("result=PASS  next: python reset_alerts.py harbor")
+        log.info("result=PASS  next: python -m memory.reset_alerts harbor")
     else:
         log.error("result=FAIL  paste this output")
 

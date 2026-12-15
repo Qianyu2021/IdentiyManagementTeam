@@ -4,8 +4,12 @@ checks the data files and the sentence contract without needing cognee.
 
 the agents parse the sentences this module produces, so if a field stops coming out
 cleanly here it will break sentinel and the assistant. run after any data change:
-  python test_memory.py
+  python -m memory.test_memory
 """
+import pathlib as _pathlib
+import sys as _sys
+
+_sys.path.insert(0, str(_pathlib.Path(__file__).resolve().parents[1]))   # so `python memory/x.py` also works
 import asyncio
 import re
 import sys

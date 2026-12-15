@@ -17,7 +17,7 @@ import this from the agents:
     alerts = await mem.open_alerts("daniel.okafor")
     steps = await mem.playbook_for("mfa_flood")
 
-see MEMORY_README.md for every helper.
+see memory/README.md for every helper.
 """
 import asyncio
 import datetime
@@ -69,7 +69,7 @@ def display_text(text, width=150):
     flat = " ".join(" ".join(lines).split())
     return flat if len(flat) <= width else flat[: width - 3] + "..."
 
-ROOT = pathlib.Path(__file__).resolve().parent
+ROOT = pathlib.Path(__file__).resolve().parents[1]   # repo root, where data/ lives
 DOMAINS = ("customers", "playbook", "alerts", "devmemory")
 TENANTS = ("harbor", "maple")
 

@@ -5,9 +5,13 @@ run before every rehearsal and before the live demo. otherwise anna's analyst co
 from the last run is still in memory, sentinel never flags her, and the override beat has
 nothing to override.
 
-  python reset_alerts.py            harbor
-  python reset_alerts.py maple
+  python -m memory.reset_alerts            harbor
+  python -m memory.reset_alerts maple
 """
+import pathlib as _pathlib
+import sys as _sys
+
+_sys.path.insert(0, str(_pathlib.Path(__file__).resolve().parents[1]))   # so `python memory/x.py` also works
 import asyncio
 import sys
 

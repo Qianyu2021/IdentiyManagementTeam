@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
 """ask the graph. run in a fresh terminal to prove memory survived the restart.
 
-  python ask.py "which customers have no second factor?"
-  python ask.py --tenant=maple "is daniel under attack?"
-  python ask.py --domain=playbook "what do we do about an mfa flood?"
+  python -m memory.ask "which customers have no second factor?"
+  python -m memory.ask --tenant=maple "is daniel under attack?"
+  python -m memory.ask --domain=playbook "what do we do about an mfa flood?"
 """
+import pathlib as _pathlib
+import sys as _sys
+
+_sys.path.insert(0, str(_pathlib.Path(__file__).resolve().parents[1]))   # so `python memory/x.py` also works
 import asyncio
 import sys
 import time
@@ -30,7 +34,7 @@ async def main():
     hits = await mem.recall(question, domains=domains, limit=8, mode="insight")
     log.info('tenant=%s question="%s" hits=%d time=%.1fs', tenant, question, len(hits), time.time() - t)
     if not hits:
-        log.warning("no memory found for this tenant, run python load.py %s first", tenant)
+        log.warning("no memory found for this tenant, run python -m memory.load %s first", tenant)
         return
     for i, h in enumerate(hits, 1):
         print(f"  {i:>2}  {h['dataset']:<20} {display_text(h['text'])}")

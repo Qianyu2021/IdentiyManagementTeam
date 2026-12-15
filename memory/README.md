@@ -1,6 +1,6 @@
 # Identity Guardian: shared memory layer
 
-Every agent reads and writes one Cognee graph per bank through `memory.py`. Sentinel writes
+Every agent reads and writes one Cognee graph per bank through the `memory` package. Sentinel writes
 alerts, the banking Assistant reads them before acting, and the fraud analyst writes
 corrections that every agent then follows. This file is the contract between memory and the
 agents. If you are a coding agent, read all of it before writing code that touches memory.
@@ -42,22 +42,22 @@ python.org Python ignores it.
 ## Load and verify
 
 ```sh
-python test_memory.py          # 70 checks, no cognee needed, run after any change
-python load.py harbor          # load the sources into cognee, about 2 minutes
-python smoke_alerts.py         # every helper against real cognee, must print result=PASS
-python reset_alerts.py harbor  # clear the smoke test's alert
+python -m memory.test_memory          # 70 checks, no cognee needed, run after any change
+python -m memory.load harbor          # load the sources into cognee, about 2 minutes
+python -m memory.smoke         # every helper against real cognee, must print result=PASS
+python -m memory.reset_alerts harbor  # clear the smoke test's alert
 ```
 
 Then prove persistence from a fresh terminal:
 
 ```sh
-python ask.py "which customers have no second factor enrolled?"
+python -m memory.ask "which customers have no second factor enrolled?"
 ```
 
 It must list joan.pavlik and walter.reyes. That is the restart proof judges look for.
 
-Memory lives on the machine that ran `load.py`, inside `.venv`. Do not copy the database to
-another machine; run `load.py` there instead. The load is deterministic from the files in
+Memory lives on the machine that ran the load, inside `.venv`. Do not copy the database to
+another machine; run `python -m memory.load harbor` there instead. The load is deterministic from the files in
 `data/`, so every machine gets the same memory.
 
 ## Datasets
@@ -66,8 +66,8 @@ One set per bank. `harbor` is the demo bank, `maple` exists only to prove isolat
 
 | Dataset | Holds | Who writes |
 |---|---|---|
-| `harbor__customers` | 20 customer profiles, the 6 action catalogue entries | load.py only |
-| `harbor__playbook` | 4 breach lessons, 8 access rules, 4 response playbooks | load.py only |
+| `harbor__customers` | 20 customer profiles, the 6 action catalogue entries | the load only |
+| `harbor__playbook` | 4 breach lessons, 8 access rules, 4 response playbooks | the load only |
 | `harbor__alerts` | the live log: ALERT, RESOLVED, REFUSED entries | Sentinel, Assistant, analyst |
 | `harbor__devmemory` | Entire checkpoint excerpt (optional stretch goal) | load script |
 
@@ -197,7 +197,7 @@ Anna is still cleared, because the log is in Cognee, not in the process.
    app still works with Cognee removed, the project is disqualified.
 3. Memory OFF means `Memory("harbor", enabled=False)`. Do not fake it with an `if` that
    returns the opposite answer. Judges will read the code.
-4. From Streamlit or any sync code, call `run(coro)` from `memory.py`. `asyncio.run` opens a
+4. From Streamlit or any sync code, call `run(coro)` from `memory`. `asyncio.run` opens a
    new event loop per call, Cognee keeps its connections bound to the first loop, and the
    second click fails with "attached to a different loop".
 5. Every decision shown to a user should cite where it came from: the alert `id`, the
@@ -205,7 +205,7 @@ Anna is still cleared, because the log is in Cognee, not in the process.
 6. The alerts log is append-only. Do not delete or edit entries to change state. An alert is
    open until a `RESOLVED` entry with its id exists.
 7. Do not change the wording in `customer_sentences`, `action_sentences` or `playbook.md`
-   without rerunning `python test_memory.py`. The parsers depend on it.
+   without rerunning `python -m memory.test_memory`. The parsers depend on it.
 8. Write `RESOLVED` with the city as `"City, CC"`, for example `"London, GB"`, matching the
    `location` field in the events.
 
@@ -232,12 +232,12 @@ Maple Bank has a different roster, so `Memory("maple").customer("daniel.okafor")
 | any write | about 10 s, loads GLiNER | about 3 s |
 
 Keep the app process running between demo beats so it stays warm. Show a spinner on writes.
-Run `reset_alerts.py` from a separate terminal; it does not restart the app.
+Run `python -m memory.reset_alerts harbor` from a separate terminal; it does not restart the app.
 
 ## Before every rehearsal and the live demo
 
 ```sh
-python reset_alerts.py harbor
+python -m memory.reset_alerts harbor
 ```
 
 Clears the alerts log and keeps customers and the playbook. Skip it and Anna's correction
@@ -249,24 +249,27 @@ from the last run is still in memory, Sentinel never flags her, and the override
 |---|---|
 | `Library not loaded ... libssl.3.dylib` | OpenSSL fix above |
 | Tries to call OpenAI, auth error | remove `LLM_API_KEY` from `.env` |
-| `ask.py` returns no hits | run `python load.py harbor` on this machine |
+| `memory.ask` returns no hits | run `python -m memory.load harbor` on this machine |
 | Load seems stuck, nothing for minutes | Ctrl-C, `rm -rf .venv/lib/python3.13/site-packages/cognee/.cognee_system/pipeline_run_locks`, rerun |
-| Second Streamlit click errors about a loop | use `run()` from memory.py, not `asyncio.run` |
-| Anna is never flagged | `python reset_alerts.py harbor`, an old correction is still there |
+| Second Streamlit click errors about a loop | use `run()` from `memory`, not `asyncio.run` |
+| Anna is never flagged | `python -m memory.reset_alerts harbor`, an old correction is still there |
 | Need full library logs | prefix any command with `IG_DEBUG=1` |
 
 ## Files
 
+Run every command from the repo root.
+
 ```
-memory.py          Memory, FakeMemory, helpers, run(), ingest
-load.py            python load.py [harbor|maple] [--only=customers,playbook]
-ask.py             python ask.py [--tenant=] [--domain=] "question"
-reset_alerts.py    clears <tenant>__alerts
-smoke_alerts.py    every helper against real cognee, timed
-test_memory.py     70 checks with FakeMemory
-make_data.py       regenerates data/ (seeded, stable)
-data/<tenant>/customers.json   20 customers, 6 actions, 8 rules
+memory/__init__.py        exports everything: from memory import Memory, FakeMemory, run, ...
+memory/core.py            Memory, FakeMemory, the helpers, run(), ingest, parsers
+memory/load.py            python -m memory.load [harbor|maple] [--only=customers,playbook]
+memory/ask.py             python -m memory.ask [--tenant=] [--domain=] "question"
+memory/reset_alerts.py    python -m memory.reset_alerts [harbor|maple]
+memory/smoke.py           python -m memory.smoke, every helper against real cognee, timed
+memory/test_memory.py     python -m memory.test_memory, 70 checks with FakeMemory
+memory/make_data.py       python -m memory.make_data, regenerates data/ (seeded, stable)
+data/<tenant>/customers.json     20 customers, 6 actions, 8 rules
 data/<tenant>/breach_lessons.md  4 breach lessons
-data/<tenant>/playbook.md      4 response playbooks
-data/<tenant>/events.json      200 events, 2 attacks planted
+data/<tenant>/playbook.md        4 response playbooks
+data/<tenant>/events.json        200 events, 2 attacks planted
 ```
