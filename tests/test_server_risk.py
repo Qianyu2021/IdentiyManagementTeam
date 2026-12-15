@@ -127,3 +127,24 @@ def test_scan_covers_only_the_customer_who_signed_in():
     assert list(board(r)) == ["daniel.okafor"]
     assert r["scope"] == "daniel.okafor"
     assert server.run(server.S.mem.open_alerts("anna.kowalski")) == []
+
+
+def test_memory_log_shows_what_the_agents_wrote():
+    client.post("/api/login", json={"customer_id": "daniel.okafor", "device": "iPhone-2000", "location": "Unknown"})
+    for _ in range(100):   # the attempt and decision notes are written in the background
+        r = client.get("/api/memory/log").json()
+        if r["counts"].get("ATTEMPT"):
+            break
+        time.sleep(0.05)
+    assert r["dataset"] == "harbor__alerts"
+    assert r["counts"].get("ALERT") == 1 and r["counts"].get("ATTEMPT") == 1
+    assert r["entries"][0]["at"] >= r["entries"][-1]["at"]   # newest first
+    assert client.post("/api/reset").status_code == 200
+    assert client.get("/api/memory/log").json()["entries"] == []
+
+
+def test_memory_log_still_reads_when_agent_memory_is_off():
+    client.post("/api/login", json={"customer_id": "daniel.okafor", "device": "iPhone-2000", "location": "Unknown"})
+    server.S.mem.enabled = False
+    r = client.get("/api/memory/log").json()
+    assert r["agents_use_memory"] is False

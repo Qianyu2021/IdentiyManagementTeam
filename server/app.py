@@ -49,6 +49,15 @@ class State:
         self.warm = False
         self.risk = {}          # customer_id -> risk summary, the console's risk panel
         self.risk_job = {"running": False, "done": 0, "total": 0, "scanned_at": None}
+        # the live memory panel reads cognee through its own handle, so its polling never
+        # touches the agents' memory object (last_recall etc). same graph, same process.
+        self.viewer = _viewer(self.mem)
+        self.memlog = {"entries": [], "read_ms": None, "read_at": None, "error": None}
+        self.memlog_busy = False
+
+
+def _viewer(mem):
+    return mem if FAKE else Memory(TENANT)
 
 
 S = State()
@@ -390,8 +399,48 @@ def reset():
         S.risk.clear()
         S.signed_in.clear()
         S.risk_job.update(done=0, total=0, scanned_at=None, scope=None)
+        S.memlog.update(entries=[], read_ms=None, read_at=None, error=None)
     emit("server", "info", f"demo reset: {cleared}, customers and playbook kept")
     return state()
+
+
+# ---------------------------------------------------------------- live memory panel
+
+LOG_FIELDS = ("type", "id", "customer", "kind", "lesson", "decision", "city", "analyst",
+              "action", "alert", "n", "at", "detail", "note", "source")
+
+
+@app.get("/api/memory/log")
+def memory_log():
+    """what is in cognee right now: every ALERT, REFUSED, RESOLVED and ATTEMPT entry in
+    harbor__alerts, read back from the graph on every call. this is the proof that the agents
+    are writing to memory, not to a python list. one read at a time; a poll that arrives while
+    a read is running gets the last result."""
+    with S.lock:
+        busy = S.memlog_busy
+        if not busy:
+            S.memlog_busy = True
+    if not busy:
+        try:
+            t = time.time()
+            entries = run(S.viewer.alert_log())
+            ms = int((time.time() - t) * 1000)
+            rows = [{k: e.get(k, "") for k in LOG_FIELDS} for e in entries]
+            rows.sort(key=lambda e: e["at"], reverse=True)
+            with S.lock:
+                S.memlog.update(entries=rows, read_ms=ms, read_at=time.strftime("%H:%M:%S"), error=None)
+        except Exception as exc:
+            with S.lock:
+                S.memlog.update(error=f"{type(exc).__name__}: {exc}", read_at=time.strftime("%H:%M:%S"))
+        finally:
+            with S.lock:
+                S.memlog_busy = False
+    with S.lock:
+        out = dict(S.memlog)
+    counts = {}
+    for e in out["entries"]:
+        counts[e["type"]] = counts.get(e["type"], 0) + 1
+    return {**out, "dataset": f"{TENANT}__alerts", "agents_use_memory": S.mem.enabled, "counts": counts}
 
 
 # ---------------------------------------------------------------- pages
