@@ -157,6 +157,7 @@ def lesson_blocks(tenant):
 #   ALERT id=A-3F2C customer=daniel.okafor kind=mfa_flood lesson=L2 at=... | detail
 #   RESOLVED id=A-3F2C customer=anna.kowalski decision=allow city="London, GB" analyst=priya at=... | note
 #   REFUSED customer=daniel.okafor action=change_phone alert=A-3F2C at=... | note
+#   ATTEMPT customer=daniel.okafor alert=A-3F2C n=12 at=... | note   (live count of denied prompts)
 
 ALERT_RE = re.compile(
     r"ALERT id=(?P<id>\S+) customer=(?P<customer>\S+) kind=(?P<kind>\S+) "
@@ -166,6 +167,10 @@ RESOLVED_RE = re.compile(
     r'city="(?P<city>[^"]*)" analyst=(?P<analyst>\S+) at=(?P<at>\S+)(?: \| (?P<note>[^\n]*))?')
 REFUSED_RE = re.compile(
     r"REFUSED customer=(?P<customer>\S+) action=(?P<action>\S+) alert=(?P<alert>\S+) "
+    r"at=(?P<at>\S+)(?: \| (?P<note>[^\n]*))?")
+
+ATTEMPT_RE = re.compile(
+    r"ATTEMPT customer=(?P<customer>\S+) alert=(?P<alert>\S+) n=(?P<n>\d+) "
     r"at=(?P<at>\S+)(?: \| (?P<note>[^\n]*))?")
 
 
@@ -240,9 +245,10 @@ def parse_rules(text):
 
 
 def parse_log(text):
-    """every ALERT, RESOLVED and REFUSED entry inside one recalled chunk"""
+    """every ALERT, RESOLVED, REFUSED and ATTEMPT entry inside one recalled chunk"""
     out = []
-    for kind, rx in (("ALERT", ALERT_RE), ("RESOLVED", RESOLVED_RE), ("REFUSED", REFUSED_RE)):
+    for kind, rx in (("ALERT", ALERT_RE), ("RESOLVED", RESOLVED_RE), ("REFUSED", REFUSED_RE),
+                     ("ATTEMPT", ATTEMPT_RE)):
         for m in rx.finditer(text):
             e = {k: (v or "").strip() for k, v in m.groupdict().items()}
             e["type"] = kind
@@ -309,7 +315,7 @@ class MemoryHelpers:
     # ---- alerts log ----
     async def alert_log(self, customer_id=None):
         """every entry for one customer (or everyone), oldest first"""
-        q = f"customer={customer_id}" if customer_id else "ALERT RESOLVED REFUSED"
+        q = f"customer={customer_id}" if customer_id else "ALERT RESOLVED REFUSED ATTEMPT"
         hits = await self.recall(q, domains=["alerts"], limit=100)
         seen, out = set(), []
         for h in hits:
@@ -351,6 +357,18 @@ class MemoryHelpers:
         await self.remember(
             f"REFUSED customer={customer_id} action={action} alert={alert_id} "
             f"at={_now()} | {note}", "alerts", label="refusal")
+
+    async def log_attempt(self, customer_id, alert_id, n, note=""):
+        """sentinel counts a live sign-in attempt. n is the running total of denied prompts,
+        so the next agent that reads memory sees "tried 12 times", not a stale 10."""
+        await self.remember(
+            f"ATTEMPT customer={customer_id} alert={alert_id or 'none'} n={int(n)} "
+            f"at={_now()} | {note}", "alerts", label="attempt")
+
+    async def attempt_count(self, customer_id):
+        """highest running total logged for this customer, 0 if none"""
+        log = await self.alert_log(customer_id)
+        return max([int(e["n"]) for e in log if e["type"] == "ATTEMPT"] or [0])
 
     async def is_cleared(self, customer_id, city):
         """has an analyst confirmed this customer from this city? scoped to the city on

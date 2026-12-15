@@ -133,6 +133,10 @@ async def main():
     await fm.log_refusal("daniel.okafor", "change_phone", aid, "requested via chat")
     log = await fm.alert_log("daniel.okafor")
     check("refusal is in the log", any(e["type"] == "REFUSED" and e["alert"] == aid for e in log))
+    await fm.log_attempt("daniel.okafor", aid, 11, "blocked")
+    await fm.log_attempt("daniel.okafor", aid, 12, "blocked")
+    check("attempt count is the highest total logged", await fm.attempt_count("daniel.okafor") == 12)
+    check("attempts never open or close an alert", aid in [a["id"] for a in await fm.open_alerts("daniel.okafor")])
     check("other customers unaffected", await fm.open_alerts("priya.raman") == [])
 
     print("\nhelpers: use case 2, the human corrects it")

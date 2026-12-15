@@ -19,6 +19,14 @@ TRAVEL_KIND = "impossible_travel"   # an alert of this kind waits for a human, i
 
 FLOOD_WINDOW = timedelta(minutes=10)
 FLOOD_DENIALS = 5
+
+# running total of denied prompts per customer in this process. memory holds the durable
+# copy (ATTEMPT entries), this just covers the seconds before a background write lands.
+LIVE_ATTEMPTS = {}
+
+
+def reset_live():
+    LIVE_ATTEMPTS.clear()
 LOGIN_RULES = ("r1", "r7", "r8")   # locked, new location, new device
 LOGIN_LESSONS = ("L2", "L3")       # push flood, sign-in from somewhere new
 
@@ -209,16 +217,30 @@ def _decide(event, mem, log=_noop):
     attacks = [a for a in alerts if a["kind"] != TRAVEL_KIND]
     reviews = [a for a in alerts if a["kind"] == TRAVEL_KIND]
 
+    # a flood keeps growing while the attacker keeps trying: telemetry says 10, every new
+    # attempt is one more denied prompt, and the total lives in memory so it survives a restart
+    flood_total = None
+    if facts["account_status"] != "locked" and (
+            facts["mfa_flood"] or any(a["kind"] == "mfa_flood" for a in attacks)):
+        logged = run(mem.attempt_count(cid))
+        flood_total = max(denied, LIVE_ATTEMPTS.get(cid, 0), logged) + 1
+        LIVE_ATTEMPTS[cid] = flood_total
+        log("sentinel", "alert",
+            f"{cid} has now tried {flood_total} times: {denied} flood prompts + "
+            f"{flood_total - denied} live sign-in attempt{'s' if flood_total - denied != 1 else ''}")
+
     # these are known facts, so the model does not get to overrule them
     must_block = None
     if facts["account_status"] == "locked":
         must_block = ("the account is locked", ["r1"], ["L2"])
     elif attacks:
         a = attacks[-1]
-        must_block = (a["detail"], [], [a["lesson"]])
+        detail = (f"{flood_total} denied sign-in prompts in the last 10 minutes"
+                  if flood_total and a["kind"] == "mfa_flood" else a["detail"])
+        must_block = (detail, [], [a["lesson"]])
         result["alert_id"] = a["id"]
     elif facts["mfa_flood"]:
-        must_block = (f"{denied} denied sign-in prompts in the last 10 minutes", [], ["L2"])
+        must_block = (f"{flood_total} denied sign-in prompts in the last 10 minutes", [], ["L2"])
     if must_block:
         # the reason is shown to the customer and on the console, so keep it factual
         reason, rules, lessons = must_block
@@ -239,7 +261,7 @@ def _decide(event, mem, log=_noop):
     # sentinel's half: write the alert the bank page and the console both show
     if result["decision"] == "block" and facts["mfa_flood"] and not attacks:
         result["alert_id"] = run(mem.add_alert(
-            cid, "mfa_flood", f"{denied} denied sign-in prompts in the last 10 minutes", "L2"))
+            cid, "mfa_flood", f"{flood_total or denied} denied sign-in prompts in the last 10 minutes", "L2"))
         log("sentinel", "alert", f"wrote alert {result['alert_id']} (mfa_flood, lesson L2) to {mem.tenant}__alerts")
     elif result["alert_id"] and result["decision"] == "block":
         log("login agent", "info", f"citing alert {result['alert_id']} already in memory, no new alert")
@@ -251,6 +273,7 @@ def _decide(event, mem, log=_noop):
             cid, TRAVEL_KIND, f"sign-in from {login['location']}, usually {usual}", "L3"))
         log("sentinel", "alert", f"wrote alert {result['alert_id']} (impossible_travel, lesson L3) to "
             f"{mem.tenant}__alerts, waiting for a fraud analyst")
+    result["attempt_count"] = flood_total if result["decision"] == "block" else None
     return result
 
 
@@ -262,6 +285,19 @@ def decision_text(event, result, tenant):
         f"lessons: {', '.join(result['lesson_ids']) or 'none'}, "
         f"alert: {result['alert_id'] or 'none'})"
     )
+
+
+def save_attempt(mem, event, result):
+    """store the running attempt count in memory. returns True when it was saved."""
+    n = result.get("attempt_count")
+    try:
+        if mem is not None and mem.enabled and n:
+            run(mem.log_attempt(event.get("customer_id"), result.get("alert_id"), n,
+                                f"blocked sign-in from {event.get('location', 'Unknown')} on {event.get('device', 'unknown')}"))
+            return True
+    except Exception as e:
+        print(f"warning: attempt count not saved to memory: {type(e).__name__}: {e}", file=sys.stderr)
+    return False
 
 
 def save_decision(mem, event, result, tenant="harbor"):
@@ -297,5 +333,7 @@ def decide_login(event, tenant="harbor", use_memory=True, mem=None, log=None, sa
             "rule_ids": [], "lesson_ids": [], "memory_used": [], "alert_id": None,
         }
     result["reason"] = " ".join(result["reason"].split())[:300]
+    if save:
+        save_attempt(mem, event, result)
     result["saved"] = save_decision(mem, event, result, tenant) if save else False
     return result

@@ -21,7 +21,7 @@ from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from agents.login_agent import DEMO_NOW, decide_login, save_decision
+from agents.login_agent import DEMO_NOW, decide_login, reset_live, save_attempt, save_decision
 from memory import FakeMemory, Memory, get_logger, run
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -130,7 +130,11 @@ def login(body: LoginIn):
         emit("analyst", "warn", f"{cid} is waiting for a fraud analyst, approve or lock on the console")
 
     # answer first, then write the decision note in the background (saves about 3s)
-    threading.Thread(target=save_decision, args=(S.mem, event, result, TENANT), daemon=True).start()
+    def write_back():
+        if save_attempt(S.mem, event, result):
+            emit("memory", "info", f"logged attempt {result['attempt_count']} for {cid} to {TENANT}__alerts")
+        save_decision(S.mem, event, result, TENANT)
+    threading.Thread(target=write_back, daemon=True).start()
     return public(attempt)
 
 
@@ -218,6 +222,7 @@ def reset():
         cleared = f"{TENANT}__alerts cleared"
     except Exception:
         cleared = f"{TENANT}__alerts was already empty"
+    reset_live()
     with S.lock:
         S.attempts.clear()
         S.events.clear()
