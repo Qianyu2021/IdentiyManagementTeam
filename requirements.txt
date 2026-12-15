@@ -1,2 +1,4 @@
 cognee[gliner]==1.6.13
 streamlit
+openai
+python-dotenv

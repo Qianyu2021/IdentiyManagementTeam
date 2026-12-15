@@ -10,6 +10,7 @@ Built for Agentic AI Hackathon 2.0, Track 3: Multi-Agent Teams With Shared Memor
 ## Layout
 
 ```
+frontend/   Harbor Bank sign-in site, what Daniel and Anna see
 memory/     shared memory layer: Cognee wrapper, playbook and alerts helpers, scripts
 agents/     Identity Agent, Risk Agent and the orchestrator (design in agents/DESIGN.md)
 app.py      Streamlit demo
@@ -29,7 +30,14 @@ python -m memory.smoke              # every helper against real cognee, prints r
 python -m memory.reset_alerts harbor
 ```
 
-Full setup, the API, and the two demo use cases are in [memory/README.md](memory/README.md).
+Bank site, against the real backend or a built-in mock:
+
+```sh
+python3 -m http.server 5500 -d frontend    # open http://localhost:5500/?mock=1
+```
+
+Full memory setup, the API, and the two demo use cases are in [memory/README.md](memory/README.md).
+The bank site and the two endpoints it needs from the backend are in [frontend/README.md](frontend/README.md).
 
 ## Agents
 
