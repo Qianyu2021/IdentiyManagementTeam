@@ -216,8 +216,8 @@
               <dt>Lesson</dt><dd>${esc(a.lesson || "none")}</dd>
             </dl>
             <div class="btns">
-              <button class="approve" data-id="${esc(a.attempt_id)}" data-d="allow" ${busy.has(a.attempt_id) ? "disabled" : ""}>It's really them</button>
-              <button class="lock" data-id="${esc(a.attempt_id)}" data-d="lock" ${busy.has(a.attempt_id) ? "disabled" : ""}>Lock account</button>
+              <button class="approve" data-id="${esc(a.attempt_id)}" data-d="allow" ${busy.has(a.attempt_id) ? "disabled" : ""}>Confirmed</button>
+              <button class="lock" data-id="${esc(a.attempt_id)}" data-d="lock" ${busy.has(a.attempt_id) ? "disabled" : ""}>Denied (lock account)</button>
             </div>
           </div>`).join("");
       }
@@ -246,13 +246,13 @@
       `<li><b>${esc(f.kind)}</b> <span>${esc(f.detail)}${f.lesson ? `, ${esc(f.lesson)}` : ""}</span></li>`).join("");
     const alerts = c.open_alerts.map((a) => {
       const off = rbusy.has(a.id) ? "disabled" : "";
-      const clear = a.city ? `It's really them in ${esc(a.city)}` : "False alarm";
+      const clear = a.city ? `Confirmed in ${esc(a.city)}` : "Confirmed, false alarm";
       return `
         <div class="ralert">
           <p>Open alert <b>${esc(a.id)}</b>, ${esc(a.kind)}${a.lesson ? `, lesson ${esc(a.lesson)}` : ""}</p>
           <div class="btns">
             <button class="approve" data-alert="${esc(a.id)}" data-cid="${esc(c.customer_id)}" data-d="allow" ${off}>${clear}</button>
-            <button class="lock" data-alert="${esc(a.id)}" data-cid="${esc(c.customer_id)}" data-d="lock" ${off}>Lock account</button>
+            <button class="lock" data-alert="${esc(a.id)}" data-cid="${esc(c.customer_id)}" data-d="lock" ${off}>Denied (lock account)</button>
           </div>
         </div>`;
     }).join("");
