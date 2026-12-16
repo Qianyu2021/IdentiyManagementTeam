@@ -34,12 +34,41 @@ const PEOPLE = {
     activity: [["Sunrise Rentals, rent", "Dec 14", -1650.00], ["Metro Water", "Dec 13", -41.18],
                ["Payroll deposit", "Dec 12", 3280.00], ["Greenfield Gas", "Dec 9", -56.90]],
   },
+  "joan.pavlik": {
+    name: "Joan Pavlik", first: "Joan", device: "iPhone-2018", location: "Dallas, US",
+    accounts: [["Everyday Checking", "3350", 1822.45], ["Savings", "6641", 4310.00]],
+    activity: [["Lone Star Electric", "Dec 14", -96.12], ["Payroll deposit", "Dec 12", 2410.00],
+               ["Metro Water", "Dec 11", -33.80], ["Greenfield Gas", "Dec 9", -47.25]],
+  },
+  "walter.reyes": {
+    name: "Walter Reyes", first: "Walter", device: "Pixel-2019", location: "Chicago, US",
+    accounts: [["Everyday Checking", "5127", 2240.90], ["Savings", "8803", 11750.25]],
+    activity: [["Lakeshore Transit", "Dec 14", -24.00], ["Payroll deposit", "Dec 12", 3015.00],
+               ["Northline Telecom", "Dec 11", -68.00], ["Metro Water", "Dec 8", -39.15]],
+  },
+  "lena.fischer": {
+    name: "Lena Fischer", first: "Lena", device: "Pixel-2004", location: "Chicago, US",
+    accounts: [["Everyday Checking", "7742", 4105.38], ["Savings", "1196", 15620.00]],
+    activity: [["Prairie Grocers", "Dec 14", -112.47], ["Payroll deposit", "Dec 12", 3640.00],
+               ["Greenfield Gas", "Dec 10", -58.10], ["Northline Telecom", "Dec 9", -64.00]],
+  },
+  "ben.novak": {
+    name: "Ben Novak", first: "Ben", device: "MacBook-2011", location: "Boston, US",
+    accounts: [["Everyday Checking", "2985", 2788.16], ["Savings", "4408", 7305.60]],
+    activity: [["Harbor Line Transit", "Dec 14", -35.00], ["Payroll deposit", "Dec 12", 2990.00],
+               ["Metro Water", "Dec 11", -44.30], ["Greenfield Gas", "Dec 9", -61.75]],
+  },
 };
 
 const PRESETS = {
   attacker: { username: "daniel.okafor", device: "unknown-device", location: "Unknown" },
   anna:     { username: "anna.kowalski", device: "Pixel-2001",     location: "London, GB" },
   priya:    { username: "priya.raman",   device: "MacBook-2002",   location: "Austin, US" },
+  priyalagos: { username: "priya.raman",  device: "MacBook-2002",   location: "Lagos, NG" },
+  joan:     { username: "joan.pavlik",   device: "iPhone-2018",    location: "Miami, US" },
+  lena:     { username: "lena.fischer",  device: "Pixel-2004",     location: "Lagos, NG" },
+  walter:   { username: "walter.reyes",  device: "Pixel-2019",     location: "Chicago, US" },
+  ben:      { username: "ben.novak",     device: "MacBook-2011",   location: "Denver, US" },
 };
 
 // ---------------------------------------------------------------- api
