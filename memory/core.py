@@ -158,6 +158,8 @@ def lesson_blocks(tenant):
 #   RESOLVED id=A-3F2C customer=anna.kowalski decision=allow city="London, GB" analyst=priya at=... | note
 #   REFUSED customer=daniel.okafor action=change_phone alert=A-3F2C at=... | note
 #   ATTEMPT customer=daniel.okafor alert=A-3F2C n=12 at=... | note   (live count of denied prompts)
+#   INTEL id=I-7A1B customer=* city="Lagos, NG" action=block source=google_advisory at=... | note
+#                                                         (outside threat intel, applies to everyone)
 
 ALERT_RE = re.compile(
     r"ALERT id=(?P<id>\S+) customer=(?P<customer>\S+) kind=(?P<kind>\S+) "
@@ -172,6 +174,10 @@ REFUSED_RE = re.compile(
 ATTEMPT_RE = re.compile(
     r"ATTEMPT customer=(?P<customer>\S+) alert=(?P<alert>\S+) n=(?P<n>\d+) "
     r"at=(?P<at>\S+)(?: \| (?P<note>[^\n]*))?")
+
+INTEL_RE = re.compile(
+    r'INTEL id=(?P<id>\S+) customer=(?P<customer>\S+) city="(?P<city>[^"]*)" action=(?P<action>\S+) '
+    r"source=(?P<feed>\S+) at=(?P<at>\S+)(?: \| (?P<note>[^\n]*))?")
 
 
 def _now():
@@ -248,7 +254,7 @@ def parse_log(text):
     """every ALERT, RESOLVED, REFUSED and ATTEMPT entry inside one recalled chunk"""
     out = []
     for kind, rx in (("ALERT", ALERT_RE), ("RESOLVED", RESOLVED_RE), ("REFUSED", REFUSED_RE),
-                     ("ATTEMPT", ATTEMPT_RE)):
+                     ("ATTEMPT", ATTEMPT_RE), ("INTEL", INTEL_RE)):
         for m in rx.finditer(text):
             e = {k: (v or "").strip() for k, v in m.groupdict().items()}
             e["type"] = kind
@@ -315,7 +321,7 @@ class MemoryHelpers:
     # ---- alerts log ----
     async def alert_log(self, customer_id=None):
         """every entry for one customer (or everyone), oldest first"""
-        q = f"customer={customer_id}" if customer_id else "ALERT RESOLVED REFUSED ATTEMPT"
+        q = f"customer={customer_id}" if customer_id else "ALERT RESOLVED REFUSED ATTEMPT INTEL"
         hits = await self.recall(q, domains=["alerts"], limit=100)
         seen, out = set(), []
         for h in hits:
@@ -369,6 +375,34 @@ class MemoryHelpers:
         """highest running total logged for this customer, 0 if none"""
         log = await self.alert_log(customer_id)
         return max([int(e["n"]) for e in log if e["type"] == "ATTEMPT"] or [0])
+
+    async def add_intel(self, city, source, note, action="block"):
+        """outside threat intel, e.g. a scam advisory naming a city. written live, and every
+        agent that recalls intel_for(city) acts on it from the next request on."""
+        intel_id = _new_id("I")
+        city = city.strip()
+        source = re.sub(r"\s+", "_", source.strip()) or "analyst"
+        note = " ".join(note.split())
+        await self.remember(
+            f'INTEL id={intel_id} customer=* city="{city}" action={action} source={source} '
+            f"at={_now()} | {note}", "alerts", label="threat_intel")
+        return intel_id
+
+    async def intel_for(self, city):
+        """threat intel entries that name this city (matched on the city name, not country)"""
+        want = (city or "").split(",")[0].strip().lower()
+        if not want:
+            return []
+        hits = await self.recall(f'INTEL city="{city}" threat intel advisory', domains=["alerts"], limit=50)
+        out, seen = [], set()
+        for h in hits:
+            for e in parse_log(h["text"]):
+                if (e["type"] == "INTEL" and e["raw"] not in seen
+                        and e["city"].split(",")[0].strip().lower() == want):
+                    seen.add(e["raw"])
+                    e["source"] = h["dataset"]
+                    out.append(e)
+        return sorted(out, key=lambda e: e["at"])
 
     async def is_cleared(self, customer_id, city):
         """has an analyst confirmed this customer from this city? scoped to the city on

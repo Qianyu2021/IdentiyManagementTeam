@@ -108,7 +108,7 @@ def to_status(result):
     if d == "allow":
         return "allowed"
     if d == "block":
-        return "locked" if "locked" in result["reason"] else "blocked"
+        return "locked" if "account is locked" in result["reason"] else "blocked"
     return "review"
 
 
@@ -407,7 +407,39 @@ def reset():
 # ---------------------------------------------------------------- live memory panel
 
 LOG_FIELDS = ("type", "id", "customer", "kind", "lesson", "decision", "city", "analyst",
-              "action", "alert", "n", "at", "detail", "note", "source")
+              "action", "alert", "n", "at", "detail", "note", "source", "feed")
+
+
+class IntelIn(BaseModel):
+    city: str               # "City, CC", e.g. "Lagos, NG", same format as the login location
+    source: str = "threat_feed"
+    note: str = ""
+
+
+@app.post("/api/intel")
+def intel(body: IntelIn):
+    """ingest one piece of outside threat intel into shared memory, live. the login agent
+    recalls intel_for(location) on every sign-in, so the next login from that city is blocked.
+    every cognee call is logged on the console so the audience sees the write and the read-back."""
+    city = body.city.strip()
+    if not re.fullmatch(r"[^,\"]+, [A-Z]{2}", city):
+        raise HTTPException(400, 'city must look like "Lagos, NG"')
+    if not S.mem.enabled:
+        raise HTTPException(409, "memory is off, so the intel would not be stored")
+    note = body.note.strip() or f"scam campaign reported from {city}"
+    emit("threat intel", "warn", f"new advisory from {body.source}: {note}")
+    emit("cognee", "info", f'cognee.remember("INTEL city={city} action=block ...", dataset={TENANT}__alerts) started')
+    t = time.time()
+    intel_id = run(S.mem.add_intel(city, body.source, note))
+    emit("cognee", "ok", f"cognee.remember done in {time.time() - t:.1f}s: stored {intel_id}, graph updated")
+    t = time.time()
+    found = run(S.viewer.intel_for(city))
+    hit = any(i["id"] == intel_id for i in found)
+    emit("cognee", "ok" if hit else "warn",
+         f'cognee.recall("INTEL city={city}") in {int((time.time() - t) * 1000)} ms: '
+         + (f"{intel_id} is in memory, read back from the graph" if hit else "not visible yet, retry in a second"))
+    emit("memory", "alert", f"from now on every sign-in from {city} is blocked, for every customer")
+    return {"intel_id": intel_id, "city": city}
 
 
 @app.get("/api/memory/log")

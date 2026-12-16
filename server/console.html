@@ -50,6 +50,8 @@
     .row.error { border-left-color: var(--port); }
     .row.alert .m, .row.error .m { color: #FFD9D6; }
     .row.ok .m { color: #CDF2E3; }
+    .row .a.cg { color: var(--focus); }
+    .row.cognee { border-left-color: var(--focus); background: rgba(108, 180, 255, .08); }
     .row.new { animation: arrive .6s ease-out; }
     @keyframes arrive { from { background: rgba(255,255,255,.10); } }
     .empty { margin: 0 28px; color: var(--muted); }
@@ -118,6 +120,15 @@
     .mem.REFUSED { border-left-color: var(--beacon); } .mem.REFUSED .tag { color: var(--beacon); }
     .mem.RESOLVED { border-left-color: var(--starboard); } .mem.RESOLVED .tag { color: var(--starboard); }
     .mem.ATTEMPT .tag { color: var(--muted); }
+    .mem.INTEL { border-left-color: var(--focus); } .mem.INTEL .tag { color: var(--focus); }
+    .intel { margin: 30px 20px 0; padding: 14px 16px; border-radius: 8px; background: var(--ink-3); border: 1px solid var(--line); }
+    .intel h2 { margin: 0 0 8px; }
+    .intel label { display: block; font-size: 12px; color: var(--muted); margin: 8px 0 3px; }
+    .intel input, .intel textarea { width: 100%; font: inherit; font-size: 13px; padding: 7px 9px; border-radius: 6px;
+                                    border: 1px solid var(--line); background: var(--ink); color: var(--text); }
+    .intel textarea { min-height: 64px; resize: vertical; }
+    .intel button { margin-top: 10px; width: 100%; }
+    .intel .msg { font-size: 12px; margin: 8px 0 0; color: var(--muted); }
     .mem.fresh { animation: landed 2.5s ease-out; box-shadow: 0 0 0 1px var(--focus); }
     .mem.fresh .tag::after { content: "  NEW"; color: var(--focus); }
     @keyframes landed { from { background: rgba(108, 180, 255, .28); } }
@@ -153,6 +164,12 @@
       <div class="riskhead"><h2>Risk agent</h2><button id="scan" class="scan" type="button">Run risk scan</button></div>
       <p id="rstatus" class="rstatus">Not scanned yet.</p>
       <div id="risk"></div>
+      <form id="intelform" class="intel">
+        <h2>Google scam alert: block a city</h2>
+        <label for="icity">City (City, CC)</label><input id="icity" value="Lagos, NG">
+        <button class="scan" type="submit" id="ibtn">Add to memory</button>
+        <p id="imsg" class="msg"></p>
+      </form>
       <p class="hint">Bank site: <a href="/bank/" target="_blank" rel="noopener">/bank</a></p>
     </aside>
   </div>
@@ -173,8 +190,8 @@
       const atBottom = wrap.scrollTop + wrap.clientHeight >= wrap.scrollHeight - 40;
       for (const e of rows) {
         const div = document.createElement("div");
-        div.className = `row ${e.level} new`;
-        div.innerHTML = `<span class="t">${esc(e.time)}</span><span class="a">${esc(e.agent)}</span><span class="m">${esc(e.message)}</span>`;
+        div.className = `row ${e.agent === "cognee" ? "cognee" : e.level} new`;
+        div.innerHTML = `<span class="t">${esc(e.time)}</span><span class="a ${e.agent === "cognee" ? "cg" : ""}">${esc(e.agent)}</span><span class="m">${esc(e.message)}</span>`;
         $("log").append(div);
         since = Math.max(since, e.n);
       }
@@ -323,6 +340,7 @@
     if (e.type === "ALERT") return `${e.kind} opened as ${e.id}${e.lesson ? `, lesson ${e.lesson}` : ""}${e.detail ? `: ${e.detail}` : ""}`;
     if (e.type === "REFUSED") return `refused ${e.action}${e.alert && e.alert !== "none" ? `, citing ${e.alert}` : ""}${e.note ? `: ${e.note}` : ""}`;
     if (e.type === "RESOLVED") return `analyst ${e.analyst} chose ${e.decision.toUpperCase()} for ${e.id}${e.city ? ` (${e.city})` : ""}${e.note ? `: ${e.note}` : ""}`;
+    if (e.type === "INTEL") return `${e.feed}: block sign-ins from ${e.city}${e.note ? `. ${e.note}` : ""}`;
     if (e.type === "ATTEMPT") return `${e.n} denied sign-in attempts so far${e.alert && e.alert !== "none" ? `, on ${e.alert}` : ""}`;
     return "";
   };
@@ -334,7 +352,7 @@
       $("memread").textContent = r.error ? "read failed, retrying" : (r.read_ms != null ? `read in ${r.read_ms} ms at ${r.read_at}` : "");
       $("memoff").innerHTML = r.agents_use_memory ? "" :
         `<p class="memoff">Shared memory is OFF: agents are not reading or writing this log.</p>`;
-      const order = ["ALERT", "REFUSED", "RESOLVED", "ATTEMPT"];
+      const order = ["INTEL", "ALERT", "REFUSED", "RESOLVED", "ATTEMPT"];
       $("memcounts").innerHTML = order.filter((k) => r.counts[k]).map((k) =>
         `<span class="pill mem ${k}" style="margin:0;border-left-width:1px"><span class="tag">${k}</span> ${r.counts[k]}</span>`).join("");
       const keys = r.entries.map((e) => `${e.type}|${e.id}|${e.customer}|${e.action}|${e.n}|${e.at}`);
@@ -342,7 +360,7 @@
       seenMem = new Set(keys);
       $("memlog").innerHTML = r.entries.length ? r.entries.map((e, i) => `
         <div class="mem ${esc(e.type)} ${fresh.has(keys[i]) ? "fresh" : ""}">
-          <div class="mtop"><span><span class="tag">${esc(e.type)}</span> <span class="who">${esc(e.customer)}</span></span>
+          <div class="mtop"><span><span class="tag">${esc(e.type)}</span> <span class="who">${esc(e.customer === "*" ? "all customers" : e.customer)}</span></span>
           <span class="at">${esc((e.at || "").replace("T", " "))}</span></div>
           <div class="what">${esc(memText(e))}</div>
         </div>`).join("")
@@ -350,6 +368,20 @@
     } catch (err) {}
     setTimeout(pollMemory, 3000);
   }
+
+  $("intelform").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const city = $("icity").value.trim();
+    if (!/^[^,"]+, [A-Z]{2}$/.test(city)) { $("imsg").textContent = 'Enter the city like "Lagos, NG".'; return; }
+    $("ibtn").disabled = true; $("imsg").textContent = "Writing to Cognee...";
+    try {
+      const res = await fetch("/api/intel", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ city, source: "google_scam_alert", note: `scam campaign reported from ${city}` }) });
+      const r = await res.json();
+      $("imsg").textContent = res.ok ? `Stored as ${r.intel_id}. Next sign-in from ${r.city} will be blocked.` : (r.detail || "Could not store it.");
+    } catch (err) { $("imsg").textContent = "Server not reachable."; }
+    finally { $("ibtn").disabled = false; }
+  });
 
   pollEvents(); pollReviews(); pollState(); pollRisk(); pollMemory();
 </script>

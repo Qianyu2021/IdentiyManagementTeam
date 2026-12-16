@@ -148,3 +148,21 @@ def test_memory_log_still_reads_when_agent_memory_is_off():
     server.S.mem.enabled = False
     r = client.get("/api/memory/log").json()
     assert r["agents_use_memory"] is False
+
+
+def test_threat_intel_blocks_the_city_for_everyone_from_the_next_sign_in():
+    before = client.post("/api/login", json={"customer_id": "priya.raman", "device": "MacBook-2002", "location": "Lagos, NG"}).json()
+    assert before["status"] != "blocked" or "threat intel" not in before["reason"]
+    assert client.post("/api/intel", json={"city": "Lagos, NG", "source": "google_scam_alert"}).status_code == 200
+    after = client.post("/api/login", json={"customer_id": "priya.raman", "device": "MacBook-2002", "location": "Lagos, NG"}).json()
+    assert after["status"] == "blocked" and "threat intel" in after["reason"]
+    austin = client.post("/api/login", json={"customer_id": "priya.raman", "device": "MacBook-2002", "location": "Austin, US"}).json()
+    assert "threat intel" not in austin["reason"]
+    r = client.get("/api/memory/log").json()
+    assert r["counts"].get("INTEL") == 1
+
+
+def test_threat_intel_rejects_a_bad_city_and_needs_memory_on():
+    assert client.post("/api/intel", json={"city": "Lagos"}).status_code == 400
+    server.S.mem.enabled = False
+    assert client.post("/api/intel", json={"city": "Lagos, NG"}).status_code == 409

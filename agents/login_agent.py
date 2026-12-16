@@ -2,6 +2,7 @@
 import json
 import os
 import sys
+import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -199,6 +200,12 @@ def _decide(event, mem, log=_noop):
         log("memory", "info", f"no open alerts on {cid}")
     if facts["analyst_cleared_this_city"]:
         log("memory", "info", f"analyst correction found: {cid} is cleared for {login['location']}")
+    t0 = time.time()
+    intel = run(mem.intel_for(login["location"]))
+    facts["threat_intel"] = [i["raw"] for i in intel]
+    log("cognee", "alert" if intel else "info",
+        f'cognee.recall("INTEL city={login["location"]}") in {int((time.time() - t0) * 1000)} ms: '
+        + (", ".join(f"{i['id']} from {i['feed']}" for i in intel) if intel else "no threat intel for this city"))
     denied = count_denied_mfa(cid, login["ts"], mem.tenant)
     facts["denied_mfa_last_10_min"] = denied
     facts["mfa_flood"] = denied >= FLOOD_DENIALS
@@ -233,6 +240,10 @@ def _decide(event, mem, log=_noop):
     must_block = None
     if facts["account_status"] == "locked":
         must_block = ("the account is locked", ["r1"], ["L2"])
+    elif intel:
+        i = intel[-1]
+        must_block = (f"sign-ins from {i['city']} are blocked by threat intel {i['id']} ({i['feed']})",
+                      ["r7"], ["L3"])
     elif attacks:
         a = attacks[-1]
         detail = (f"{flood_total} denied sign-in prompts in the last 10 minutes"
